@@ -1,0 +1,131 @@
+/* ==========================================================================
+   POKÉMON CHAMPIONS STUDIO — OFFICIAL POKÉMON LIGHT-MODE DESIGN TOKENS
+   60-30-10 Cool-Neutral Canvas + Official Pokémon Highlight Triad (Blue · Red · Yellow)
+   - 60% Cool-Neutral Light Canvas (#F4F4F7) — Zero Color Cast on Sprites
+   - 30% Soft Off-White Elevated Surfaces (#FCFCFE) — No Pure #FFF/#000 Halation
+   - 10% Official Pokémon Highlights: Royal Blue (#1D65C1), Pokémon Red (#D6281C), Store Yellow (#FFCB05)
+   - Unified Cool-Neutral Charcoal Text (#1B1B22 / #52525E / #6C6C7A, >= 4.5:1 AA)
+   ========================================================================== */
+
+:root {
+  /* ---- 60% & 30% Unified Cool-Neutral Light Surfaces ---- */
+  --bg-canvas: #F4F4F7;             /* 60% Cool-Neutral Soft Gray Canvas */
+  --bg-surface: #FCFCFE;            /* 30% Softened Off-White Cards, Modals & Workspace */
+  --bg-surface-subtle: #F7F7FA;     /* Recessed Table Headers, Rail & Subtle Wells */
+  --bg-surface-selected: #EEF5FD;   /* Selected Item Subtle Pokémon-Blue Lift */
+  --bg-surface-elevated: #EFEFF4;   /* Interactive Hover & Secondary Well Surface */
+  --surface-sheen: #FCFCFE;         /* Clean Flat Card Surface (No Gradients) */
+  --surface-elevated-sheen: #FCFCFE;
+  --surface-glass: rgba(252, 252, 254, 0.90);
+  --ui-well-bg: #EFEFF4;
+  --ui-hover-bg: rgba(27, 27, 34, 0.042);
+  --ui-active-bg: rgba(27, 27, 34, 0.075);
+  --ui-backdrop: rgba(27, 27, 34, 0.34);
+
+  /* ---- Crisp 1px Hairline Borders ---- */
+  --border-hairline: rgba(27, 27, 34, 0.085);
+  --border-strong: rgba(27, 27, 34, 0.165);
+  --border-top-sheen: rgba(27, 27, 34, 0.085);
+
+  /* ---- Restrained Light-Mode Floating Shadows ---- */
+  --shadow-sm: 0 1px 2px rgba(27, 27, 34, 0.038);
+  --shadow-md: 0 8px 24px rgba(27, 27, 34, 0.072), 0 1px 2px rgba(27, 27, 34, 0.035);
+  --shadow-lg: 0 24px 60px rgba(27, 27, 34, 0.125), 0 4px 12px rgba(27, 27, 34, 0.045);
+
+  /* ---- High-Contrast Typography & Mood-Based Font Matrix (KO · JA · EN) ---- */
+  --font-sans: 'Asta Sans', 'M PLUS 2', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans-ja: 'M PLUS 2', 'Asta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans-en: 'Plus Jakarta Sans', 'Asta Sans', 'M PLUS 2', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Do Hyeon', 'Asta Sans', 'M PLUS 2', sans-serif;
+  --font-sheet-name-ko: 'Noto Sans KR', 'Asta Sans', 'M PLUS 2', sans-serif;
+  --font-display-ja: 'M PLUS 1p', 'M PLUS 2', sans-serif;
+  --font-display-en: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Asta Sans', 'M PLUS 2', monospace;
+
+  /* ---- Cool-Neutral Charcoal Text Hierarchy (Strict WCAG AA >= 4.5:1) ---- */
+  --text-primary: #1B1B22;          /* Softened Deep Charcoal (15.8:1 on #FCFCFE) */
+  --text-secondary: #52525E;        /* Cool Neutral Secondary Copy (7.4:1 on #FCFCFE) */
+  --text-muted: #6C6C7A;            /* Cool Neutral Metadata (5.0:1 on #FCFCFE, 4.6:1 on Canvas) */
+
+  /* ---- Official Pokémon Highlight Palette (Red · Blue · Yellow) ---- */
+  --poke-red: #D6281C;              /* Official Active Nav Tab & Poké Ball Red (4.88:1 w/ White) */
+  --poke-red-hover: #B81F15;
+  --poke-red-tint: rgba(214, 40, 28, 0.085);
+  --poke-red-border: rgba(214, 40, 28, 0.26);
+
+  --poke-blue: #1D65C1;             /* Official Pokémon Royal Blue (5.68:1 w/ White) */
+  --poke-blue-hover: #15519E;
+  --poke-blue-tint: rgba(29, 101, 193, 0.085);
+  --poke-blue-border: rgba(29, 101, 193, 0.26);
+
+  --poke-yellow: #FFCB05;           /* Official Pokémon Store Yellow (12.2:1 w/ #1B1B22 Ink) */
+  --poke-yellow-hover: #F5BE00;
+  --poke-yellow-border-strong: #DFA800;
+  --poke-yellow-ink: #1B1B22;
+  --poke-yellow-fg: #855800;        /* Accessible Deep Gold Copy on Light Surface (5.9:1 on #FCFCFE) */
+  --poke-yellow-tint: rgba(255, 203, 5, 0.16);
+  --poke-yellow-border: rgba(217, 155, 0, 0.36);
+
+  /* ---- 10% Primary Interactive Accent (Pokémon Royal Blue) ---- */
+  --accent-primary: var(--poke-blue);
+  --accent-primary-hover: var(--poke-blue-hover);
+  --accent-primary-fg: #FCFCFE;     /* Crisp Off-White CTA Foreground */
+  --accent-tint-bg: rgba(29, 101, 193, 0.085);
+  --accent-tint-hover: rgba(29, 101, 193, 0.145);
+  --accent-tint-border: rgba(29, 101, 193, 0.26);
+  --accent-tint-border-strong: rgba(29, 101, 193, 0.38);
+  --accent-shadow: rgba(29, 101, 193, 0.22);
+  --accent-master-pink: var(--poke-red);
+  --accent-master-pink-soft: rgba(214, 40, 28, 0.12);
+
+  /* ---- Low-Saturation Semantic Status Pairs (Harmonized with Official Pokémon Palette) ---- */
+  --sem-good-bg: #EEF8F3;
+  --sem-good-border: #BCE2D0;
+  --sem-good-fg: #156B4E;
+  --sem-good-text: var(--sem-good-fg);
+
+  --sem-warn-bg: #FFF9E6;
+  --sem-warn-border: #F2D675;
+  --sem-warn-fg: #855800;
+  --sem-warn-text: var(--sem-warn-fg);
+
+  --sem-danger-bg: #FEF1F0;
+  --sem-danger-border: #F5C2BE;
+  --sem-danger-fg: #B81F15;
+  --sem-danger-text: var(--sem-danger-fg);
+
+  --sem-info-bg: #EEF5FD;
+  --sem-info-border: #C5DCF7;
+  --sem-info-fg: #15519E;
+  --sem-info-text: var(--sem-info-fg);
+
+  /* ---- Studio Chrome Token Aliases ---- */
+  --ui-bg-canvas: var(--bg-canvas);
+  --ui-bg-dots: rgba(27, 27, 34, 0.03);
+  --ui-surface: var(--bg-surface);
+  --ui-surface-2: var(--bg-surface-subtle);
+  --ui-surface-hover: var(--bg-surface-elevated);
+  --ui-border: var(--border-hairline);
+  --ui-border-top: var(--border-top-sheen);
+  --ui-border-strong: var(--border-strong);
+  --ui-text: var(--text-primary);
+  --ui-text-sub: var(--text-secondary);
+  --ui-text-muted: var(--text-muted);
+  --ui-accent: var(--accent-primary);
+  --ui-accent-soft: var(--accent-tint-bg);
+  --ui-accent-border: var(--accent-tint-border);
+  --ui-accent-fg: var(--accent-primary-fg);
+  --ui-focus: var(--accent-primary);
+  --ui-pill-bg: #EFEFF4;
+  --ui-pill-text: var(--text-secondary);
+  --ui-sheet-shadow: 0 14px 36px rgba(27, 27, 34, 0.12), 0 2px 6px rgba(27, 27, 34, 0.05);
+
+  --sem-ok-bg: var(--sem-good-bg);
+  --sem-ok-bd: var(--sem-good-border);
+  --sem-ok-fg: var(--sem-good-fg);
+  --sem-crit-bg: var(--sem-danger-bg);
+  --sem-crit-bd: var(--sem-danger-border);
+  --sem-crit-fg: var(--sem-danger-fg);
+  --sem-warn-bd: var(--sem-warn-border);
+  --sem-info-bd: var(--sem-info-border);
+}

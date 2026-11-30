@@ -232,12 +232,12 @@
         moveWarn: '기술 {idx} 확인 필요 (OCR: "{raw}" → {name})',
         abilityMissing: '능력 스크린샷 미인식 (특성/도구/기술 누락)',
         cannotVerifyNoSpecies: '포켓몬 미인식으로 능력치 검증 불가',
-        fileProtocolErr: '로컬 파일(file://) 환경에서는 브라우저 보안 정책상 스샷 OCR을 실행할 수 없습니다. GitHub Pages 또는 로컬 웹 서버(http://localhost)에서 열어주세요.',
+        fileProtocolErr: '파일을 직접 연(file://) 상태에서는 브라우저 보안 제한 때문에 스샷 OCR이 안 돌아갑니다. GitHub Pages나 로컬 웹 서버(http://localhost)로 열어 주세요.',
         dbLoadErr: '챔피언스 DB 로드 실패: HTTP {status}',
         workerLoadErr: 'OCR Worker 로드 오류',
-        workerUninit: 'OCR Worker가 초기화되지 않았습니다.',
-        imgLoadErr: '이미지를 불러올 수 없습니다.',
-        cardsNotFound: '포켓몬 챔피언스 파티 카드([능력] 또는 [스테이터스] 화면)를 찾지 못했습니다.',
+        workerUninit: 'OCR Worker가 아직 준비되지 않았습니다.',
+        imgLoadErr: '이미지를 불러오지 못했습니다.',
+        cardsNotFound: '포켓몬 챔피언스 파티 카드([능력]이나 [스테이터스] 화면)를 찾지 못했습니다.',
       },
       ja: {
         statMismatch: '{stat} 実数値の不一致 (認識: {obs}, 計算: {calc})',
@@ -703,6 +703,88 @@
       : sorted[mid];
   }
 
+  function isCardPurplePixel(r, g, b) {
+    return b - r > 22 && b > 128 && r < 178;
+  }
+
+  function splitAndSnapCardBlob(imgData, blob, ds) {
+    const { width: W, height: H, data } = imgData;
+    const xStart = Math.max(0, blob.x - ds);
+    const xEnd = Math.min(W, blob.x + blob.w + ds);
+    const yStart = Math.max(0, blob.y - ds);
+    const yEnd = Math.min(H, blob.y + blob.h + ds);
+    const scanW = Math.max(1, xEnd - xStart);
+
+    // Count purple card pixels per pixel-row to split vertically-bridged cards (e.g. tall sprites touching adjacent cards)
+    const minRowPurple = Math.max(12, Math.round(blob.w * 0.45));
+    const activeRows = [];
+    for (let y = yStart; y < yEnd; y++) {
+      let cnt = 0;
+      const rowBase = y * W;
+      for (let x = xStart; x < xEnd; x++) {
+        const p = (rowBase + x) * 4;
+        if (isCardPurplePixel(data[p], data[p + 1], data[p + 2])) cnt++;
+      }
+      activeRows.push(cnt >= minRowPurple);
+    }
+
+    const maxGap = Math.max(2, Math.round(H * 0.008));
+    const bands = [];
+    let bandStart = -1;
+    let gapRun = 0;
+
+    for (let i = 0; i < activeRows.length; i++) {
+      if (activeRows[i]) {
+        if (bandStart < 0) bandStart = i;
+        gapRun = 0;
+      } else if (bandStart >= 0) {
+        gapRun++;
+        if (gapRun > maxGap) {
+          bands.push([yStart + bandStart, yStart + i - gapRun]);
+          bandStart = -1;
+          gapRun = 0;
+        }
+      }
+    }
+    if (bandStart >= 0) {
+      bands.push([yStart + bandStart, yStart + activeRows.length - gapRun]);
+    }
+
+    const minCardH = Math.max(24, Math.round(H * 0.09));
+    const out = [];
+    for (const [ry0, ry1] of bands) {
+      const bh = ry1 - ry0;
+      if (bh < minCardH) continue;
+
+      // Snap left/right edges at 1px precision so trailing shadows do not distort card width or crops
+      const minColPurple = Math.max(8, Math.round(bh * 0.45));
+      let bx0 = xStart;
+      let bx1 = xEnd;
+      let foundCol = false;
+      for (let x = xStart; x < xEnd; x++) {
+        let cnt = 0;
+        for (let y = ry0; y < ry1; y++) {
+          const p = (y * W + x) * 4;
+          if (isCardPurplePixel(data[p], data[p + 1], data[p + 2])) cnt++;
+        }
+        if (cnt >= minColPurple) {
+          if (!foundCol) {
+            bx0 = x;
+            foundCol = true;
+          }
+          bx1 = x + 1;
+        }
+      }
+
+      const bw = bx1 - bx0;
+      const ar = bw / Math.max(1, bh);
+      if (ar >= 2.8 && ar <= 5.2 && bw > W * 0.16 && scanW > 0) {
+        out.push({ x: bx0, y: ry0, w: bw, h: bh, area: bw * bh });
+      }
+    }
+    return out;
+  }
+
   function detectCards(imgData) {
     const { width: W, height: H, data } = imgData;
     const ds = Math.max(2, Math.round(W / 320));
@@ -715,24 +797,19 @@
       for (let x = 0; x < dw; x++) {
         const sx = x * ds;
         const p = (sy * W + sx) * 4;
-        const r = data[p];
-        const b = data[p + 2];
-        if (b - r > 22 && b > 128 && r < 178) {
+        if (isCardPurplePixel(data[p], data[p + 1], data[p + 2])) {
           mask[y * dw + x] = 1;
         }
       }
     }
 
+    // Horizontal closing only: bridges white text lines inside cards without bridging vertical gaps between rows
     const closed = new Uint8Array(dw * dh);
     for (let y = 0; y < dh; y++) {
       for (let x = 0; x < dw; x++) {
         let hit = mask[y * dw + x];
-        if (!hit) {
-          const left = x > 0 && mask[y * dw + x - 1];
-          const right = x + 1 < dw && mask[y * dw + x + 1];
-          const up = y > 0 && mask[(y - 1) * dw + x];
-          const down = y + 1 < dh && mask[(y + 1) * dw + x];
-          if ((left && right) || (up && down)) hit = 1;
+        if (!hit && x > 0 && x + 1 < dw && mask[y * dw + x - 1] && mask[y * dw + x + 1]) {
+          hit = 1;
         }
         closed[y * dw + x] = hit;
       }
@@ -783,8 +860,8 @@
       const w = (maxX - minX + 1) * ds;
       const h = (maxY - minY + 1) * ds;
       const ar = w / Math.max(1, h);
-      if (ar >= 3.0 && ar <= 5.0 && w > W * 0.16 && area * ds * ds > W * H * 0.01) {
-        blobs.push({ x, y, w, h, area: area * ds * ds });
+      if (w > W * 0.16 && w < W * 0.65 && ar >= 0.9 && ar <= 5.2 && area * ds * ds > W * H * 0.01) {
+        blobs.push(...splitAndSnapCardBlob(imgData, { x, y, w, h }, ds));
       }
     }
 
@@ -814,40 +891,39 @@
     const minBlobX = Math.min(...blobs.map((b) => b.x));
     const maxBlobX2 = Math.max(...blobs.map((b) => b.x + b.w));
     const midX = (minBlobX + maxBlobX2) / 2;
-    const left = blobs.filter((b) => b.x + b.w / 2 < midX).sort((a, b) => (a.y + a.h) - (b.y + b.h));
-    const right = blobs.filter((b) => b.x + b.w / 2 >= midX).sort((a, b) => (a.y + a.h) - (b.y + b.h));
 
-    const cards = [];
-    const rowCount = Math.max(left.length, right.length, Math.min(3, Math.ceil(blobs.length / 2)));
-
-    for (let r = 0; r < rowCount && r < 3; r++) {
-      const rowItems = [];
-      if (r < left.length) rowItems.push(left[r]);
-      if (r < right.length) rowItems.push(right[r]);
-      if (!rowItems.length) continue;
-
-      const rowBottom = Math.round(median(rowItems.map((b) => b.y + b.h)));
-      const rowY0 = Math.max(0, rowBottom - medH);
-
-      if (r < left.length) {
-        const x1 = left[r].x + left[r].w;
-        cards.push({
-          slot: r * 2,
-          x: Math.max(0, x1 - medW),
-          y: rowY0,
-          w: medW,
-          h: medH,
-        });
+    // Cluster cards into horizontal rows by center-Y rather than array-index pairing
+    const sortedByY = [...blobs].sort((a, b) => (a.y + a.h / 2) - (b.y + b.h / 2));
+    const rowClusters = [];
+    for (const b of sortedByY) {
+      const cy = b.y + b.h / 2;
+      const match = rowClusters.find((rc) => Math.abs(cy - rc.cy) <= medH * 0.45);
+      if (match) {
+        match.items.push(b);
+        match.cy = median(match.items.map((x) => x.y + x.h / 2));
+      } else {
+        rowClusters.push({ cy, items: [b] });
       }
-      if (r < right.length) {
-        const x1 = right[r].x + right[r].w;
-        cards.push({
-          slot: r * 2 + 1,
-          x: Math.max(0, x1 - medW),
-          y: rowY0,
-          w: medW,
-          h: medH,
-        });
+    }
+
+    rowClusters.sort((a, b) => a.cy - b.cy);
+    const cards = [];
+    for (let r = 0; r < rowClusters.length && r < 3; r++) {
+      const rowItems = rowClusters[r].items;
+      const rowTop = Math.round(median(rowItems.map((b) => b.y)));
+      const rowBottom = Math.round(median(rowItems.map((b) => b.y + b.h)));
+      const rowH = (rowBottom - rowTop >= medH * 0.88 && rowBottom - rowTop <= medH * 1.12)
+        ? (rowBottom - rowTop)
+        : medH;
+      const rowY0 = Math.max(0, rowBottom - rowH);
+
+      const leftItem = rowItems.find((b) => b.x + b.w / 2 < midX);
+      const rightItem = rowItems.find((b) => b.x + b.w / 2 >= midX);
+      if (leftItem) {
+        cards.push({ slot: r * 2, x: leftItem.x, y: rowY0, w: leftItem.w, h: rowH });
+      }
+      if (rightItem) {
+        cards.push({ slot: r * 2 + 1, x: rightItem.x, y: rowY0, w: rightItem.w, h: rowH });
       }
     }
 
@@ -1567,6 +1643,17 @@
     return db;
   }
 
+  async function fetchWithTimeout(url, options, timeoutMs = 15000) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+    try {
+      const opts = ctrl ? { ...(options || {}), signal: ctrl.signal } : options;
+      return await fetch(url, opts);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function loadDb(onProgress) {
     if (cachedDb) return cachedDb;
     if (dbPromise) return dbPromise;
@@ -1574,8 +1661,8 @@
 
     dbPromise = (async () => {
       if (onProgress) onProgress({ stageKey: 'loading_champions_db', stage: '챔피언스 데이터 불러오는 중...', ratio: 0.08 });
-      const url = new URL('data/champions-db.json?v=20261115q', ENGINE_BASE_URL).href;
-      const res = await fetch(url);
+      const url = new URL('data/champions-db.json?v=20261118a', ENGINE_BASE_URL).href;
+      const res = await fetchWithTimeout(url, undefined, 15000);
       if (!res.ok) throw new Error(ocrText('dbLoadErr', { status: res.status }));
       const json = hydrateDbJapaneseNames(await res.json());
       cachedDb = json;
@@ -1596,6 +1683,8 @@
     return (l.startsWith('ja') || l === 'jp') ? 'ja' : 'ko';
   }
 
+  const OCR_IDLE_RELEASE_MS = 180000;
+
   class OcrClient {
     constructor() {
       this.worker = null;
@@ -1604,6 +1693,30 @@
       this.reqCounter = 1;
       this.pending = new Map();
       this.progressListeners = new Set();
+      this.idleTimer = 0;
+    }
+
+    _clearIdleTimer() {
+      if (this.idleTimer) {
+        clearTimeout(this.idleTimer);
+        this.idleTimer = 0;
+      }
+    }
+
+    _scheduleIdleRelease() {
+      this._clearIdleTimer();
+      if (!this.worker || this.pending.size > 0 || this.initWaiters.size > 0) return;
+      this.idleTimer = setTimeout(() => {
+        this.idleTimer = 0;
+        if (this.pending.size === 0 && this.initWaiters.size === 0) {
+          this.dispose();
+        }
+      }, OCR_IDLE_RELEASE_MS);
+    }
+
+    dispose() {
+      this._clearIdleTimer();
+      this._resetWorker(new Error('OCR worker released'));
     }
 
     _notifyProgress(info) {
@@ -1613,6 +1726,7 @@
     }
 
     _resetWorker(err) {
+      this._clearIdleTimer();
       for (const waiter of this.initWaiters.values()) {
         waiter.reject(err);
       }
@@ -1629,8 +1743,9 @@
     }
 
     _ensureWorker() {
+      this._clearIdleTimer();
       if (this.worker) return this.worker;
-      const workerUrl = new URL('ocr-worker.js?v=20261115q', ENGINE_BASE_URL).href;
+      const workerUrl = new URL('ocr-worker.js?v=20261129a', ENGINE_BASE_URL).href;
       const worker = new Worker(workerUrl, { type: 'module' });
       this.worker = worker;
 
@@ -1646,12 +1761,14 @@
             this.initWaiters.delete(lang);
             waiter.resolve();
           }
+          this._scheduleIdleRelease();
         } else if (msg.type === 'result') {
           const item = this.pending.get(msg.requestId);
           if (item) {
             this.pending.delete(msg.requestId);
             item.resolve(msg.results);
           }
+          this._scheduleIdleRelease();
         } else if (msg.type === 'error') {
           const err = new Error(msg.message || 'OCR 오류');
           if (typeof msg.requestId === 'number') {
@@ -1669,6 +1786,7 @@
           } else {
             this._resetWorker(err);
           }
+          this._scheduleIdleRelease();
         }
       };
 
@@ -1682,6 +1800,7 @@
 
     async ensureReady(onProgress, ocrLang) {
       assertHttpContext();
+      this._clearIdleTimer();
       const lang = resolveOcrModelLang(ocrLang);
       if (onProgress) this.progressListeners.add(onProgress);
 
@@ -1703,6 +1822,7 @@
     }
 
     async recognizeCrops(crops, onProgress, ocrLang) {
+      this._clearIdleTimer();
       const lang = resolveOcrModelLang(ocrLang);
       await this.ensureReady(onProgress, lang);
       if (!this.worker) throw new Error(ocrText('workerUninit'));
@@ -1710,7 +1830,16 @@
 
       const requestId = this.reqCounter++;
       return new Promise((resolve, reject) => {
-        this.pending.set(requestId, { resolve, reject });
+        const timeoutId = setTimeout(() => {
+          if (!this.pending.has(requestId)) return;
+          this.pending.delete(requestId);
+          reject(new Error('OCR recognition timeout'));
+          this._scheduleIdleRelease();
+        }, 60000);
+        this.pending.set(requestId, {
+          resolve: (res) => { clearTimeout(timeoutId); resolve(res); },
+          reject: (err) => { clearTimeout(timeoutId); reject(err); },
+        });
         const transfers = crops.map((c) => c.tensor.buffer);
         this.worker.postMessage({ type: 'recognize', requestId, ocrLang: lang, crops }, transfers);
       });
@@ -1718,6 +1847,11 @@
   }
 
   const ocrClient = new OcrClient();
+  if (typeof root !== 'undefined' && typeof root.addEventListener === 'function') {
+    root.addEventListener('pagehide', () => {
+      try { ocrClient.dispose(); } catch (_) {}
+    });
+  }
 
   async function loadImageFileToCanvas(fileOrBlob) {
     let imgSource = null;

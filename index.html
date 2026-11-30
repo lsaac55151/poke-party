@@ -3,105 +3,241 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title data-i18n="docTitle">POKÉMON CHAMPIONS PARTY — 16:9 파티 시트 제작기</title>
+  <title data-i18n="docTitle">POKÉMON CHAMPIONS PARTY CARD | 싱글/더블 약점 보완 &amp; 16:9 파티 시트</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800;900&family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=20261116d" />
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-  <script src="./pokemon-data.js?v=20261116d"></script>
-  <script src="./i18n.js?v=20261116d"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Asta+Sans:wght@400..800&family=Do+Hyeon&family=JetBrains+Mono:wght@500..800&family=M+PLUS+1p:wght@700;900&family=M+PLUS+2:wght@400..800&family=Noto+Sans+KR:wght@900&family=Plus+Jakarta+Sans:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./tokens.css?v=20261129z" />
+  <link rel="stylesheet" href="./styles.css?v=20261130d" />
+  <script src="./pokemon-data.js?v=20261118c"></script>
+  <script src="./i18n.js?v=20261130e"></script>
 </head>
-<body class="theme-ingame">
+<body class="theme-ingame view-sheet mode-doubles">
 
-  <!-- Top Control Bar -->
+  <!-- Minimalist 54px Sticky Glass Top Navigation Bar -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="app-brand">
-        <span class="brand-dot"></span>
-        <span class="app-title">POKÉMON CHAMPIONS PARTY</span>
+        <svg class="brand-masterball" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <clipPath id="mbBrandClip">
+              <circle cx="12" cy="12" r="10.2" />
+            </clipPath>
+          </defs>
+          <g clip-path="url(#mbBrandClip)">
+            <rect x="0" y="12" width="24" height="12" fill="#FCFCFE" />
+            <rect x="0" y="0" width="24" height="12.2" fill="#D6281C" />
+            <path d="M5.2 6.8A7.6 7.6 0 0 1 11.4 3.4" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.35" stroke-linecap="round" />
+            <rect x="0" y="10.8" width="24" height="2.4" fill="#1B1B22" />
+          </g>
+          <circle cx="12" cy="12" r="10.2" fill="none" stroke="#1B1B22" stroke-width="1.5" />
+          <circle cx="12" cy="12" r="3.4" fill="#FCFCFE" stroke="#1B1B22" stroke-width="1.5" />
+          <circle cx="12" cy="12" r="1.35" fill="none" stroke="#B6B6C4" stroke-width="0.9" />
+        </svg>
+        <span class="app-title" id="appBrandTitle">POKÉMON CHAMPIONS PARTY CARD</span>
       </div>
-      <div class="ui-lang-switch" id="uiLangSwitch" role="group" data-i18n-aria="uiLangAria" aria-label="UI 언어 선택 (KO / JP / EN)">
-        <span class="ui-lang-prefix" id="uiLangPrefix" data-i18n="uiLangPrefix">언어</span>
-        <button type="button" class="ui-lang-btn active" data-ui-lang="ko" onclick="setUiLanguage('ko')" title="한국어 (Korean)">KO</button>
-        <button type="button" class="ui-lang-btn" data-ui-lang="ja" onclick="setUiLanguage('ja')" title="日本語 (Japanese)">JP</button>
-        <button type="button" class="ui-lang-btn" data-ui-lang="en" onclick="setUiLanguage('en')" title="English">EN</button>
+
+      <!-- Pill-Shaped Main Mode Switcher: Party Sheet vs Weakness Analyzer -->
+      <div class="view-switch" id="mainViewSwitch" role="tablist">
+        <button type="button" class="view-tab-btn active" data-main-view="sheet" onclick="setMainView('sheet')" data-i18n="viewSheetTab" data-i18n-title="viewSheetTabTitle" title="파티 시트 보기 (V)">파티 시트</button>
+        <button type="button" class="view-tab-btn" data-main-view="analyzer" onclick="setMainView('analyzer')" data-i18n-title="viewAnalyzerTabTitle" title="약점 보완 분석 열기 (V)">
+          <span data-i18n="viewAnalyzerTab">약점 보완 분석</span>
+          <span class="az-tab-badge" id="azTopBadge"></span>
+        </button>
       </div>
-      <button type="button" class="btn mobile-subbar-toggle" id="mobileSubbarToggle" onclick="toggleMobileSubbar()">시트 설정 ▾</button>
-      <div class="sep"></div>
-      <button type="button" class="btn" id="btnOpenOcr" data-i18n="btnOcr" onclick="openOcrModal()">스샷 입력 (Ctrl+V)</button>
-      <button type="button" class="ocr-pill" id="ocrStatusPill" onclick="openOcrModal()" hidden data-i18n-title="ocrPillTitle" title="저장된 능력·스테이터스 스샷 정보 및 변환 내역 보기"></button>
-      <button type="button" class="btn" id="btnOpenPaste" data-i18n="btnPaste" onclick="openPasteModal()">쇼다운 입력 / 파일 열기</button>
-      <button type="button" class="btn" id="btnOpenEditor" data-i18n="btnEdit" onclick="openSlotEditor(0)">개별 포켓몬 편집</button>
-      <button type="button" class="btn" id="btnCopyShowdown" data-i18n="btnCopy" onclick="copyShowdownExport()">쇼다운 복사</button>
+
+      <!-- Battle Format & UI Language Switchers -->
+      <div class="tb-meta-switches">
+        <div class="view-switch battle-mode-switch" id="battleModeSwitch" role="group" data-i18n-aria="modeSwitchAria" aria-label="배틀 규칙 전환 (싱글 / 더블)">
+          <button type="button" class="battle-mode-btn" data-battle-mode="singles" onclick="setBattleMode('singles')" data-i18n="modeSingles" aria-pressed="false">싱글</button>
+          <button type="button" class="battle-mode-btn active" data-battle-mode="doubles" onclick="setBattleMode('doubles')" data-i18n="modeDoubles" aria-pressed="true">더블</button>
+        </div>
+        <span class="tb-inline-sep" aria-hidden="true"></span>
+        <div class="ui-lang-switch" id="uiLangSwitch" role="group" data-i18n-aria="uiLangAria" aria-label="UI 언어 선택 (KO / JP / EN)">
+          <button type="button" class="ui-lang-btn active" data-ui-lang="ko" onclick="setUiLanguage('ko')" title="한국어 (Korean)">KO</button>
+          <button type="button" class="ui-lang-btn" data-ui-lang="ja" onclick="setUiLanguage('ja')" title="日本語 (Japanese)">JP</button>
+          <button type="button" class="ui-lang-btn" data-ui-lang="en" onclick="setUiLanguage('en')" title="English">EN</button>
+        </div>
+      </div>
     </div>
 
     <div class="topbar-right">
-      <button type="button" class="btn" id="btnToggleFs" data-i18n="btnFullscreen" onclick="togglePresentationMode()">전체화면 (F)</button>
-      <button type="button" class="btn btn-primary-cta" id="btnSavePng" data-i18n="btnSavePng" onclick="download16x9Image()">16:9 이미지 저장 (PNG)</button>
+      <!-- 1. Hybrid 2-Column Import Mega-Menu -->
+      <div class="tb-dropdown" id="tbImportDropdown">
+        <button type="button" class="btn btn-ghost tb-menu-trigger" id="btnImportMenu" onclick="toggleTopDropdown('tbImportDropdown', event)" aria-expanded="false" aria-haspopup="true" data-i18n-title="btnImportMenuTitle" title="파티 불러오기 (스샷 Ctrl+V, 쇼다운, 샘플)">
+          <span data-i18n="btnImportMenu">파티 불러오기</span>
+          <span class="tb-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="tb-dropdown-menu is-hybrid-menu" id="tbImportMenu" role="menu">
+          <div class="tb-hybrid-grid">
+            <div class="tb-hybrid-col is-featured">
+              <div class="tb-menu-label" data-i18n="navImportQuickTitle">빠른 입력</div>
+              <button type="button" class="tb-hybrid-card is-primary" id="btnOpenOcr" role="menuitem" onclick="closeTopMenus(); openOcrModal()">
+                <div class="tb-hybrid-card-top">
+                  <span class="tb-hybrid-card-title" data-i18n="btnOcr">스샷 입력 (Ctrl+V)</span>
+                  <span class="tb-hybrid-card-kbd">OCR</span>
+                </div>
+                <span class="tb-hybrid-card-desc" data-i18n="navImportOcrDesc">능력·스테이터스 탭 스샷 자동 인식</span>
+              </button>
+              <button type="button" class="tb-hybrid-card" id="btnOpenPaste" role="menuitem" onclick="closeTopMenus(); openPasteModal()">
+                <div class="tb-hybrid-card-top">
+                  <span class="tb-hybrid-card-title" data-i18n="btnPaste">쇼다운 입력 / 파일 열기</span>
+                  <span class="tb-hybrid-card-kbd">.TXT</span>
+                </div>
+                <span class="tb-hybrid-card-desc" data-i18n="navImportPasteDesc">쇼다운 텍스트 붙여넣기 · .txt 파일</span>
+              </button>
+              <button type="button" class="tb-hybrid-card" id="btnOpenDefCoresMenu" role="menuitem" onclick="closeTopMenus(); openDefensiveCoreGuide(this)">
+                <div class="tb-hybrid-card-top">
+                  <span class="tb-hybrid-card-title" data-i18n="btnImportDefCores">완전 교체 6타입 조합 도감...</span>
+                </div>
+                <span class="tb-hybrid-card-desc" data-i18n="navImportCoresDesc">완전 교체 6타입 조합 &amp; 상성 보완 도감</span>
+              </button>
+            </div>
+            <div class="tb-hybrid-col">
+              <div class="tb-menu-label" data-i18n="sampleGroupDoubles">더블 배틀 샘플</div>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(1)" data-i18n="sampleTeam1">[더블] 샘플 1: 날씨 탈환 + 당신먼저 + 하드룸</button>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(2)" data-i18n="sampleTeam2">[더블] 샘플 2: 사이코필드 &amp; 메가리자몽Y</button>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(3)" data-i18n="sampleTeam3">[더블] 샘플 3: 날따름 중심 스탠다드</button>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(4)" data-i18n="sampleTeam4">[더블] 샘플 4: 신규 Z-메가진화 엔트리</button>
+              <div class="tb-menu-divider"></div>
+              <div class="tb-menu-label" data-i18n="sampleGroupSingles">싱글 배틀 샘플</div>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(5)" data-i18n="sampleTeam5">[싱글] 샘플 5: 대면 스탠다드 &amp; 메가핫삼</button>
+              <button type="button" class="tb-menu-item" role="menuitem" onclick="closeTopMenus(); loadSampleParty(6)" data-i18n="sampleTeam6">[싱글] 샘플 6: 기점 · 사이클 &amp; 랭크업 구축</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Context-Specific Controls (Sheet Settings Popover OR Analyzer Mod Switch + Editor) -->
+      <div class="tb-dropdown sheet-only-ctrl" id="tbSheetSettingsDropdown">
+        <button type="button" class="btn btn-ghost tb-menu-trigger" id="btnSheetSettings" onclick="toggleTopDropdown('tbSheetSettingsDropdown', event)" aria-expanded="false" aria-haspopup="true" data-i18n-title="navSheetSettingsTitle" title="시트 제목·테마·배열·표기 언어 설정">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span data-i18n="navSheetSettings">시트 설정</span>
+          <span class="tb-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="tb-dropdown-menu is-settings-popover" id="tbSheetSettingsMenu" role="dialog" aria-label="Sheet Settings" onclick="event.stopPropagation()">
+          <div class="tb-pop-section">
+            <div class="tb-pop-sec-head">
+              <span class="tb-pop-sec-title" data-i18n="navSheetSecHeader">시트 헤더 정보</span>
+              <label class="tb-pop-check">
+                <input type="checkbox" id="showBannerCheck" checked onchange="renderSheet()" />
+                <span data-i18n="lblBanner">상단 배너</span>
+              </label>
+            </div>
+            <div class="tb-pop-grid-2">
+              <label class="tb-pop-field">
+                <span data-i18n="lblTitle">파티명</span>
+                <input type="text" id="metaTitle" class="ctrl-input" value="" data-i18n-placeholder="phTitle" placeholder="파티명 입력" oninput="onSheetBannerMetaInput()" />
+              </label>
+              <label class="tb-pop-field">
+                <span data-i18n="lblSubtitle">설명</span>
+                <input type="text" id="metaSubtitle" class="ctrl-input" value="" data-i18n-placeholder="phSubtitle" placeholder="설명 입력" oninput="onSheetBannerMetaInput()" />
+              </label>
+            </div>
+          </div>
+
+          <div class="tb-menu-divider"></div>
+
+          <div class="tb-pop-section">
+            <div class="tb-pop-sec-head">
+              <span class="tb-pop-sec-title" data-i18n="navSheetSecDisplay">표시 · 레이아웃</span>
+            </div>
+            <div class="tb-pop-grid-2">
+              <label class="tb-pop-field">
+                <span data-i18n="ariaTheme">컬러 테마</span>
+                <select id="themeSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaTheme" aria-label="컬러 테마">
+                  <option value="ingame" selected data-i18n="themeIngame">포챔스 인게임 (퍼플·크림골드)</option>
+                  <option value="logo" data-i18n="themeLogo">포챔스 로고 (네이비·골드)</option>
+                  <option value="dark" data-i18n="themeDark">뉴트럴 다크</option>
+                </select>
+              </label>
+              <label class="tb-pop-field">
+                <span data-i18n="ariaGrid">배열 구조</span>
+                <select id="gridSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaGrid" aria-label="배열 구조">
+                  <option value="3x2" selected data-i18n="grid3x2">3열 × 2행</option>
+                  <option value="2x3" data-i18n="grid2x3">2열 × 3행 (인게임 배열)</option>
+                </select>
+              </label>
+              <label class="tb-pop-field">
+                <span data-i18n="ariaViewMode">표시 정보</span>
+                <select id="viewModeSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaViewMode" aria-label="표시 정보">
+                  <option value="full" selected data-i18n="viewFull">능력 + 실능/SP 모두 표시</option>
+                  <option value="ingame" data-i18n="viewIngame">능력만 표시 (인게임형)</option>
+                </select>
+              </label>
+              <label class="tb-pop-field">
+                <span data-i18n="ariaCardLang">시트 표기 언어</span>
+                <select id="langSelect" class="ctrl-select" onchange="onCardLangChange()" data-i18n-aria="ariaCardLang" aria-label="시트 표기 언어">
+                  <option value="ko" selected data-i18n="cardLangKo">한국어 (KO)</option>
+                  <option value="ja" data-i18n="cardLangJa">日本語 (JP)</option>
+                  <option value="en" data-i18n="cardLangEn">English (EN)</option>
+                  <option value="ko-ja" data-i18n="cardLangKoJa">한·일 병기 (KO+JP)</option>
+                  <option value="both" data-i18n="cardLangKoEn">한·영 병기 (KO+EN)</option>
+                </select>
+              </label>
+              <label class="tb-pop-field" style="grid-column: 1 / -1;">
+                <span data-i18n="ariaMegaMode">메가진화 표시</span>
+                <select id="megaModeSelect" class="ctrl-select" onchange="updateGlobalSettings()" data-i18n-aria="ariaMegaMode" aria-label="메가진화 표시">
+                  <option value="auto" selected data-i18n="megaAuto">메가진화 폼 표시</option>
+                  <option value="base" data-i18n="megaBase">기본 폼 표시</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <label class="tb-switch-ctrl analyzer-only-ctrl" for="azModAbilitiesCheck" data-i18n-title="azToggleModAbilities" title="특성·도구 상성/타입 변환 반영 (면역·반감·스킨류)">
+        <input type="checkbox" id="azModAbilitiesCheck" checked onchange="setAzState('includeModifiers', this.checked)" />
+        <span class="tb-switch-track" aria-hidden="true"></span>
+        <span class="tb-switch-lbl" data-i18n="azToggleModShort">특성·도구 반영</span>
+      </label>
+
+      <button type="button" class="btn btn-ghost ocr-pill" id="ocrStatusPill" onclick="openOcrModal()" hidden data-i18n-title="ocrPillTitle" title="저장된 능력·스테이터스 스샷 정보 및 변환 내역 보기"></button>
+
+      <button type="button" class="btn btn-ghost" id="btnOpenEditor" data-i18n="btnEdit" data-i18n-title="btnEditTitle" title="개별 포켓몬 스탯·기술 편집" onclick="openSlotEditor(0)">개별 포켓몬 편집</button>
+
+      <!-- 3. Export & Utilities Dropdown -->
+      <div class="tb-dropdown" id="tbExportDropdown">
+        <button type="button" class="btn btn-ghost tb-menu-trigger" id="btnExportMenu" onclick="toggleTopDropdown('tbExportDropdown', event)" aria-expanded="false" aria-haspopup="true" data-i18n-title="navExportMenuTitle" title="쇼다운 복사, 전체화면, 초기화">
+          <span data-i18n="navExportMenu">내보내기</span>
+          <span class="tb-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="tb-dropdown-menu" id="tbExportMenu" role="menu">
+          <button type="button" class="tb-menu-item" id="btnCopyShowdown" role="menuitem" data-i18n="btnCopy" data-i18n-title="btnCopyTitle" title="Showdown 텍스트 복사" onclick="closeTopMenus(); copyShowdownExport()">쇼다운 복사</button>
+          <button type="button" class="tb-menu-item sheet-only-ctrl" id="btnToggleFs" role="menuitem" data-i18n="btnFullscreen" data-i18n-title="btnFullscreen" title="전체화면 (F)" onclick="closeTopMenus(); togglePresentationMode()">전체화면 (F)</button>
+          <div class="tb-menu-divider"></div>
+          <button type="button" class="tb-menu-item is-danger" id="btnClearParty" role="menuitem" data-i18n="btnClearParty" data-i18n-title="btnClearParty" title="파티 초기화" onclick="closeTopMenus(); clearCurrentParty()">파티 초기화</button>
+        </div>
+      </div>
+
+      <!-- 4. Single High-Contrast Primary CTA (Sheet View) -->
+      <button type="button" class="btn btn-primary-cta sheet-only-ctrl" id="btnSavePng" data-i18n="btnSavePng" onclick="download16x9Image()">16:9 이미지 저장 (PNG)</button>
     </div>
   </header>
 
-  <!-- Sheet Header Metadata & Display Settings Bar -->
-  <div class="subbar">
-    <div class="subbar-fields">
-      <label class="field-inline" style="cursor:pointer;">
-        <input type="checkbox" id="showBannerCheck" checked onchange="renderSheet()" />
-        <span data-i18n="lblBanner">상단 배너</span>
-      </label>
-      <label class="field-inline">
-        <span data-i18n="lblTitle">파티명</span>
-        <input type="text" id="metaTitle" class="ctrl-input" style="width:195px;" value="" data-i18n-placeholder="phTitle" placeholder="파티명 입력" oninput="renderSheet()" />
-      </label>
-      <label class="field-inline">
-        <span data-i18n="lblSubtitle">설명</span>
-        <input type="text" id="metaSubtitle" class="ctrl-input" style="width:155px;" value="" data-i18n-placeholder="phSubtitle" placeholder="설명 입력" oninput="renderSheet()" />
-      </label>
-    </div>
-
-    <div class="subbar-right">
-      <select id="themeSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaTheme" aria-label="컬러 테마">
-        <option value="ingame" selected data-i18n="themeIngame">포챔스 인게임 (퍼플·크림골드)</option>
-        <option value="logo" data-i18n="themeLogo">포챔스 로고 (네이비·골드)</option>
-        <option value="dark" data-i18n="themeDark">뉴트럴 다크</option>
-      </select>
-      <select id="gridSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaGrid" aria-label="배열 구조">
-        <option value="3x2" selected data-i18n="grid3x2">3열 × 2행</option>
-        <option value="2x3" data-i18n="grid2x3">2열 × 3행 (인게임 배열)</option>
-      </select>
-      <select id="viewModeSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaViewMode" aria-label="표시 정보">
-        <option value="full" selected data-i18n="viewFull">능력 + 실능/SP 모두 표시</option>
-        <option value="ingame" data-i18n="viewIngame">능력만 표시 (인게임형)</option>
-      </select>
-      <select id="langSelect" class="ctrl-select" onchange="renderSheet()" data-i18n-aria="ariaCardLang" aria-label="시트 표기 언어">
-        <option value="ko" selected data-i18n="cardLangKo">한국어 (KO)</option>
-        <option value="ja" data-i18n="cardLangJa">日本語 (JP)</option>
-        <option value="en" data-i18n="cardLangEn">English (EN)</option>
-        <option value="ko-ja" data-i18n="cardLangKoJa">한·일 병기 (KO+JP)</option>
-        <option value="both" data-i18n="cardLangKoEn">한·영 병기 (KO+EN)</option>
-      </select>
-      <select id="megaModeSelect" class="ctrl-select" onchange="updateGlobalSettings()" data-i18n-aria="ariaMegaMode" aria-label="메가진화 표시">
-        <option value="auto" selected data-i18n="megaAuto">메가진화 폼 표시</option>
-        <option value="base" data-i18n="megaBase">기본 폼 표시</option>
-      </select>
-    </div>
-  </div>
-
   <button type="button" class="btn exit-fs-btn" data-i18n="btnExitFs" onclick="togglePresentationMode()">편집 화면 복귀 (ESC)</button>
 
-  <!-- 16:9 Studio Workspace -->
+  <!-- Main Workspace -->
   <main class="workspace">
+    <!-- View 1: 16:9 Studio Stage (Preserved 100% As-Is) -->
     <div class="stage-viewport" id="stageViewport">
       <div class="stage-scaler" id="stageScaler">
         <section class="sheet-16x9" id="sheet16x9">
           <!-- In-Game Style Top Banner -->
           <div class="sheet-banner">
             <div class="banner-bar">
-              <div class="banner-title" id="viewTitle"></div>
+              <div class="banner-title" id="viewTitle" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="false" data-i18n-placeholder="phTitle" data-placeholder="파티명 입력" data-i18n-title="bannerInlineEditHint" title="클릭해서 바로 수정"></div>
               <div class="banner-center-divider">
                 <div class="pokeball-emblem"></div>
               </div>
-              <div class="banner-sub" id="viewSubtitle"></div>
+              <div class="banner-sub" id="viewSubtitle" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="false" data-i18n-placeholder="phSubtitle" data-placeholder="설명 입력" data-i18n-title="bannerInlineEditHint" title="클릭해서 바로 수정"></div>
             </div>
           </div>
 
@@ -110,20 +246,23 @@
         </section>
       </div>
     </div>
+
+    <!-- View 2: Singles & Doubles Weakness Coverage Studio -->
+    <section class="analyzer-view" id="analyzerView" hidden></section>
   </main>
 
   <footer class="site-footer" data-i18n-aria="footerAria" aria-label="면책 조항 및 출처">
     <span class="footer-disclaimer" data-i18n="footerDisclaimer">
-      비공식 · 비상업 팬 제작 도구이며 Nintendo · Creatures Inc. · GAME FREAK inc. · The Pokémon Company와 무관합니다. 포켓몬 관련 상표 및 저작권은 각 권리자에게 귀속됩니다.
+      비공식 비상업 팬 제작 도구이며 Nintendo, Creatures Inc., GAME FREAK inc., The Pokémon Company와 무관합니다. 포켓몬 관련 상표 및 저작권은 각 권리자에게 있습니다.
     </span>
     <span class="footer-credits">
       <span data-i18n="footerCreditsPrefix">데이터·오픈소스:</span>
+      <a href="https://championsbattledata.com/" target="_blank" rel="noopener noreferrer">Pokémon Champions Battle Data</a> ·
       <a href="https://pokemonshowdown.com/" target="_blank" rel="noopener noreferrer">Pokémon Showdown</a> ·
       <a href="https://pokeapi.co/" target="_blank" rel="noopener noreferrer">PokeAPI</a> ·
       <a href="https://html2canvas.hertzen.com/" target="_blank" rel="noopener noreferrer">html2canvas (MIT)</a> ·
       <a href="https://onnxruntime.ai/" target="_blank" rel="noopener noreferrer">ONNX Runtime Web (MIT)</a> ·
-      <a href="https://github.com/PaddlePaddle/PaddleOCR" target="_blank" rel="noopener noreferrer">PaddleOCR</a> ·
-      <a href="https://github.com/lsaac55151/poke-party" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/PaddlePaddle/PaddleOCR" target="_blank" rel="noopener noreferrer">PaddleOCR</a>
     </span>
   </footer>
 
@@ -131,12 +270,12 @@
   <div class="modal-backdrop" id="pasteModal">
     <div class="modal-card">
       <div class="modal-head">
-        <span style="font-size:15px;font-weight:700;" data-i18n="pasteTitle">포켓몬 쇼다운 파티 텍스트 입력</span>
-        <button type="button" class="btn" data-i18n="btnClose" onclick="closePasteModal()">닫기</button>
+        <span style="font-size:16px;font-weight:800;letter-spacing:-0.02em;" data-i18n="pasteTitle">포켓몬 쇼다운 파티 텍스트 입력</span>
+        <button type="button" class="btn btn-ghost" data-i18n="btnClose" onclick="closePasteModal()">닫기</button>
       </div>
       <div class="modal-body">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span class="modal-subhint" data-i18n="pasteHint">쇼다운 텍스트를 붙여넣거나 .txt / 게임 스샷(Ctrl+V)을 불러오세요.</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span class="modal-subhint" data-i18n="pasteHint">쇼다운 텍스트를 붙여넣거나 .txt 파일, 게임 스샷(Ctrl+V)을 올려 보세요.</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn" data-i18n="btnPasteOcr" onclick="closePasteModal(); openOcrModal();">스샷 이미지 입력</button>
             <label class="btn" style="cursor:pointer;">
@@ -145,73 +284,122 @@
             </label>
           </div>
         </div>
-        <textarea id="pasteInput" class="paste-area" data-i18n-placeholder="pastePlaceholder" placeholder="포켓몬 쇼다운 파티 텍스트를 붙여넣으세요 (포챔스 SP 0~32 / 합계 66 및 기존 252 노력치 자동 환산 지원)"></textarea>
+        <textarea id="pasteInput" class="paste-area" data-i18n-placeholder="pastePlaceholder" placeholder="쇼다운 파티 텍스트를 붙여넣어 주세요 (포챔스 SP 0~32/합계 66, 기존 252 노력치 자동 환산됩니다)"></textarea>
       </div>
       <div class="modal-foot">
-        <span class="modal-subhint" data-i18n="pasteFootHint">영문·국문·일문 쇼다운 텍스트를 모두 인식합니다.</span>
+        <span class="modal-subhint" data-i18n="pasteFootHint">한국어·일본어·영어 쇼다운 텍스트 모두 인식합니다.</span>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="btn" data-i18n="btnCancel" onclick="closePasteModal()">취소</button>
+          <button type="button" class="btn btn-ghost" data-i18n="btnCancel" onclick="closePasteModal()">취소</button>
           <button type="button" class="btn btn-primary-cta" data-i18n="btnApplySheet" onclick="applyPasteInput()">16:9 시트에 적용</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal 2: Individual Slot Editor -->
+  <!-- Modal 2: Individual Slot Editor (Progressive Disclosure Tabs + 62/38 Asymmetric Split) -->
   <div class="modal-backdrop" id="editorModal">
-    <div class="modal-card" style="max-width:920px;">
+    <div class="modal-card" style="max-width:1020px;">
       <div class="modal-head">
-        <span style="font-size:15px;font-weight:700;" data-i18n="editorTitle">포켓몬 상세 편집 (Lv.50 · 6V 고정 · SP 66)</span>
-        <button type="button" class="btn" data-i18n="btnClose" onclick="closeSlotEditor()">닫기</button>
+        <span style="font-size:16px;font-weight:800;letter-spacing:-0.02em;" data-i18n="editorTitle">포켓몬 상세 편집 (Lv.50 · 6V 고정 · SP 66)</span>
+        <button type="button" class="btn btn-ghost" data-i18n="btnClose" onclick="closeSlotEditor()">닫기</button>
       </div>
       <div class="modal-body">
-        <div id="editorSlotTabs" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        <div class="editor-tabs-bar">
+          <div id="editorSlotTabs" style="display:flex;gap:6px;flex-wrap:wrap;flex:1;"></div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn" id="edAddSlotBtn" data-i18n="btnAddSlot" onclick="addNewEditorSlot()">+ 슬롯 추가</button>
+            <button type="button" class="btn btn-danger-soft" id="edRemoveSlotBtn" data-i18n="btnClearSlot" onclick="removeCurrentEditorSlot()">슬롯 삭제</button>
+          </div>
+        </div>
+
         <div class="editor-2col">
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span class="modal-sec-label" data-i18n="editorBasicSec">포켓몬 · 도구 · 특성 · 기술</span>
-              <span id="quickMegaStoneContainer" style="display:flex;gap:4px;"></span>
+          <!-- Left 62%: Tabbed Progressive Disclosure Editor -->
+          <div class="ed-left-col">
+            <div class="ed-subtabs" id="edSubTabs" role="tablist">
+              <button type="button" class="ed-subtab-btn active" data-ed-tab="basic" onclick="setEditorSubTab('basic')" data-i18n="edTabBasic">기본 · 기술</button>
+              <button type="button" class="ed-subtab-btn" data-ed-tab="sp" onclick="setEditorSubTab('sp')">
+                <span data-i18n="edTabSp">SP 배분 · 실능</span>
+                <span id="edSpTotalBadge" class="ed-sp-tab-pill">0 / 66 SP</span>
+              </button>
+              <button type="button" class="ed-subtab-btn" data-ed-tab="ranked" onclick="setEditorSubTab('ranked')" data-i18n="edTabRanked">랭크드 참고</button>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
-              <input type="text" id="edSpecies" list="speciesDatalist" class="ctrl-input" data-i18n-placeholder="phSpecies" placeholder="포켓몬 (한/일/영)" onchange="onEditorSpeciesChange()" />
-              <select id="edGender" class="ctrl-input" onchange="saveSlotFromEditor()">
-                <option value="" data-i18n="genderNone">성별 미표시</option>
-                <option value="M">♂ (M)</option>
-                <option value="F">♀ (F)</option>
-              </select>
+
+            <!-- Tab 1: Basic Info & Moves -->
+            <div class="ed-tab-pane" id="edPaneBasic" data-ed-pane="basic">
+              <div class="ed-pane-toolbar">
+                <span class="ed-field-group-lbl" data-i18n="edSecIdentity">포켓몬 · 지닌물건</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <label class="editor-champ-toggle">
+                    <input type="checkbox" id="edChampionsOnlyCheck" checked onchange="initEditorDatalists(true); updateEditorSlotPreview();" />
+                    <span data-i18n="edChampionsOnly">챔피언스 참전 풀만 자동완성</span>
+                  </label>
+                  <span id="edChampLegalBadge" class="ed-champ-badge"></span>
+                </div>
+              </div>
+              <div id="quickMegaStoneContainer" class="ed-quick-mega-bar"></div>
+              <div style="display:grid;grid-template-columns:1fr 120px;gap:10px;">
+                <input type="text" id="edSpecies" list="speciesDatalist" class="ctrl-input" data-i18n-placeholder="phSpecies" placeholder="포켓몬 (한/일/영)" onchange="onEditorSpeciesChange()" />
+                <select id="edGender" class="ctrl-input" onchange="saveSlotFromEditor()">
+                  <option value="" data-i18n="genderNone">성별 미표시</option>
+                  <option value="M">♂ (M)</option>
+                  <option value="F">♀ (F)</option>
+                </select>
+              </div>
+              <input type="text" id="edItem" list="itemsDatalist" class="ctrl-input" data-i18n-placeholder="phItem" placeholder="지닌물건 (한/일/영)" onchange="saveSlotFromEditor()" />
+              <div id="quickRankedItemsContainer" class="ed-ranked-items-bar" hidden></div>
+
+              <div class="ed-field-group">
+                <span class="ed-field-group-lbl" data-i18n="edSecKit">특성 · 성격</span>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <input type="text" id="edAbility" list="abilitiesDatalist" class="ctrl-input" data-i18n-placeholder="phAbility" placeholder="특성" onchange="saveSlotFromEditor()" />
+                  <select id="edNature" class="ctrl-input" onchange="saveSlotFromEditor()"></select>
+                </div>
+              </div>
+
+              <div class="ed-field-group">
+                <span class="ed-field-group-lbl" data-i18n="edSecMoves">기술 구성 (4개)</span>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <input type="text" id="edMove0" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove1" placeholder="기술 1" onchange="saveSlotFromEditor()" />
+                  <input type="text" id="edMove1" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove2" placeholder="기술 2" onchange="saveSlotFromEditor()" />
+                  <input type="text" id="edMove2" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove3" placeholder="기술 3" onchange="saveSlotFromEditor()" />
+                  <input type="text" id="edMove3" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove4" placeholder="기술 4" onchange="saveSlotFromEditor()" />
+                </div>
+              </div>
             </div>
-            <input type="text" id="edItem" list="itemsDatalist" class="ctrl-input" data-i18n-placeholder="phItem" placeholder="지닌물건 (한/일/영)" onchange="saveSlotFromEditor()" />
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <input type="text" id="edAbility" list="abilitiesDatalist" class="ctrl-input" data-i18n-placeholder="phAbility" placeholder="특성" onchange="saveSlotFromEditor()" />
-              <select id="edNature" class="ctrl-input" onchange="saveSlotFromEditor()"></select>
+
+            <!-- Tab 2: SP Allocation & Real Stats -->
+            <div class="ed-tab-pane" id="edPaneSp" data-ed-pane="sp" hidden>
+              <div class="ed-pane-toolbar">
+                <span class="modal-sec-label" data-i18n="editorSpSec">능력 포인트 (SP) 배분 및 실능</span>
+                <button type="button" class="btn" data-i18n="btnResetSp" onclick="resetCurrentSlotSP()">SP 초기화</button>
+              </div>
+              <div class="modal-subhint" data-i18n="azSpScrubHint" style="font-size:11.5px;margin-top:-4px;">라벨/숫자 좌우 드래그로 조절 · Shift 정밀 · Alt+클릭 0 초기화</div>
+              <div id="spSlidersContainer" style="display:flex;flex-direction:column;gap:9px;"></div>
+              <div style="display:flex;justify-content:flex-end;align-items:center;padding-top:6px;">
+                <label class="tb-pop-check">
+                  <input type="checkbox" id="edForceMegaView" onchange="saveSlotFromEditor()" />
+                  <span data-i18n="lblForceMega">메가스톤 보유 시 메가진화 폼 표시</span>
+                </label>
+              </div>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <input type="text" id="edMove0" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove1" placeholder="기술 1" onchange="saveSlotFromEditor()" />
-              <input type="text" id="edMove1" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove2" placeholder="기술 2" onchange="saveSlotFromEditor()" />
-              <input type="text" id="edMove2" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove3" placeholder="기술 3" onchange="saveSlotFromEditor()" />
-              <input type="text" id="edMove3" list="movesDatalist" class="ctrl-input" data-i18n-placeholder="phMove4" placeholder="기술 4" onchange="saveSlotFromEditor()" />
+
+            <!-- Tab 3: Live Ranked Reference -->
+            <div class="ed-tab-pane" id="edPaneRanked" data-ed-pane="ranked" hidden>
+              <div id="edRankedRefPanel" class="ed-ranked-ref-panel" hidden></div>
+              <div id="edRankedEmptyHint" class="ed-ranked-empty-hint" data-i18n="edRankedEmptyHint">현재 포켓몬의 공식 랭킹 통계가 없거나 데이터를 불러오는 중입니다.</div>
             </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span class="modal-sec-label" data-i18n="editorSpSec">능력 포인트 (SP) 배분 및 실능</span>
-              <span id="edSpTotalBadge" style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;">0 / 66 SP</span>
-            </div>
-            <div id="spSlidersContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;">
-              <button type="button" class="btn" data-i18n="btnResetSp" onclick="resetCurrentSlotSP()">SP 초기화</button>
-              <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
-                <input type="checkbox" id="edForceMegaView" onchange="saveSlotFromEditor()" />
-                <span data-i18n="lblForceMega">메가스톤 보유 시 메가진화 폼 표시</span>
-              </label>
-            </div>
-          </div>
+          <!-- Right 38%: Sticky Live Summary & Defense Preview Card -->
+          <aside class="ed-right-sticky">
+            <div class="ed-live-summary" id="edLiveSummaryCard"></div>
+            <div class="ed-slot-preview" id="edSlotDefensePreview"></div>
+          </aside>
         </div>
       </div>
       <div class="modal-foot">
-        <span class="modal-subhint" data-i18n="editorFootHint">모든 수정 사항은 즉시 16:9 시트에 반영됩니다.</span>
-        <button type="button" class="btn btn-primary-cta" data-i18n="btnDone" onclick="closeSlotEditor()">확인</button>
+        <span class="modal-subhint" data-i18n="editorFootHint">고친 내용은 16:9 시트에 바로 반영됩니다.</span>
+        <button type="button" class="btn btn-primary-cta" data-i18n="edDoneAction" onclick="closeSlotEditor()">편집 완료</button>
       </div>
     </div>
   </div>
@@ -220,17 +408,17 @@
   <div class="modal-backdrop" id="ocrModal">
     <div class="modal-card ocr-modal-card">
       <div class="modal-head">
-        <span style="font-size:15px;font-weight:700;" data-i18n="ocrTitle">스샷 자동 인식 (능력 · 스테이터스 → 쇼다운)</span>
+        <span style="font-size:16px;font-weight:800;letter-spacing:-0.02em;" data-i18n="ocrTitle">스샷 자동 인식 (능력 · 스테이터스 → 쇼다운)</span>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="btn" id="ocrClearBtn" data-i18n="btnOcrClear" onclick="clearOcrState()" style="display:none;">스샷 내역 초기화</button>
-          <button type="button" class="btn" data-i18n="btnClose" onclick="closeOcrModal()">닫기</button>
+          <button type="button" class="btn btn-danger-soft" id="ocrClearBtn" data-i18n="btnOcrClear" onclick="clearOcrState()" style="display:none;">스샷 내역 초기화</button>
+          <button type="button" class="btn btn-ghost" data-i18n="btnClose" onclick="closeOcrModal()">닫기</button>
         </div>
       </div>
       <div class="modal-body">
         <div class="ocr-drop-banner" id="ocrDropBanner">
           <div class="ocr-drop-copy">
-            <strong data-i18n-html="ocrDropTitle">화면 어디서나 <code>Ctrl+V</code>로 스샷을 붙여넣거나 이미지를 드래그하세요</strong>
-            <span data-i18n="ocrDropDesc">[능력] 탭과 [스테이터스] 탭 스샷(한국어 · 일본어 · 영어)을 순서 상관없이 입력하면 자동으로 저장·병합되어 쇼다운 텍스트와 16:9 시트에 즉시 반영됩니다.</span>
+            <strong data-i18n-html="ocrDropTitle">화면 어디서나 <code>Ctrl+V</code>로 스샷을 붙여넣거나 이미지를 끌어다 놓아 보세요</strong>
+            <span data-i18n="ocrDropDesc">[능력] 탭과 [스테이터스] 탭 스샷(한/일/영)을 아무 순서로나 넣으면 알아서 합쳐 쇼다운 텍스트와 16:9 시트에 바로 반영합니다.</span>
           </div>
           <div class="ocr-drop-actions">
             <div class="ocr-lang-switch" id="ocrLangSwitch" role="group" data-i18n-aria="ocrLangAria" aria-label="스샷 인식 언어">
@@ -287,14 +475,20 @@
     </div>
   </div>
 
+  <!-- Interactive FLIP Zoom Folder Explorer Modal (Direct <body> Child for Viewport Fixed Positioning) -->
+  <div class="az-flip-overlay" id="azFlipOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="azFlipModalTitle" onclick="if(event.target===this) closeAzFolderModal()">
+    <div class="az-flip-modal" id="azFlipModal"></div>
+  </div>
+
   <datalist id="speciesDatalist"></datalist>
   <datalist id="itemsDatalist"></datalist>
   <datalist id="abilitiesDatalist"></datalist>
   <datalist id="movesDatalist"></datalist>
   <div class="toast" id="toastBox"></div>
 
-  <script src="./core.js?v=20261116d"></script>
-  <script src="./ocr-engine.js?v=20261116d"></script>
-  <script src="./app.js?v=20261116d"></script>
+  <script src="./core.js?v=20261128o"></script>
+  <script src="./analyzer.js?v=20261130c"></script>
+  <script src="./ocr-engine.js?v=20261129a"></script>
+  <script src="./app.js?v=20261130d"></script>
 </body>
 </html>

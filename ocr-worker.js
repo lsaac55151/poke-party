@@ -137,7 +137,20 @@ self.onmessage = async (event) => {
 
       self.postMessage({ type: 'progress', stageKey: 'loading_ocr_data', stage: 'OCR 인식 데이터 불러오는 중...', ratio: 0.15, ocrLang });
 
-      const [modelRes, dictRes] = await Promise.all([fetch(modelUrl), fetch(dictUrl)]);
+      const fetchWithTimeout = async (url, timeoutMs = 30000) => {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : 0;
+        try {
+          return await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
+      const [modelRes, dictRes] = await Promise.all([
+        fetchWithTimeout(modelUrl, 45000),
+        fetchWithTimeout(dictUrl, 15000)
+      ]);
       if (!modelRes.ok) throw new Error(`모델 로드 실패: ${modelRes.status}`);
       if (!dictRes.ok) throw new Error(`사전 로드 실패: ${dictRes.status}`);
 
@@ -170,21 +183,35 @@ self.onmessage = async (event) => {
         const crop = msg.crops[i];
         const prepared = ocrLang === 'ja' ? clampPadCropForJa(crop, 240, 4) : crop;
         const tensor = new ort.Tensor('float32', prepared.tensor, [1, 3, prepared.height, prepared.width]);
-        const outputs = await session.run({ [inputName]: tensor });
-        const outTensor = outputs[outputName];
-        const [, seqLen, numClasses] = outTensor.dims;
-        const allowed = prepared.digitsOnly
-          ? vocab.digitIndices
-          : (ocrLang === 'ja' && typeof crop.id === 'string' && crop.id.endsWith(':ability'))
-            ? vocab.abilityIndices
-            : vocab.textIndices;
-        results[crop.id] = decodeCtc(
-          outTensor.data,
-          seqLen,
-          numClasses,
-          vocab,
-          allowed,
-        );
+        let outputs = null;
+        try {
+          outputs = await session.run({ [inputName]: tensor });
+          const outTensor = outputs[outputName];
+          const [, seqLen, numClasses] = outTensor.dims;
+          const allowed = prepared.digitsOnly
+            ? vocab.digitIndices
+            : (ocrLang === 'ja' && typeof crop.id === 'string' && crop.id.endsWith(':ability'))
+              ? vocab.abilityIndices
+              : vocab.textIndices;
+          results[crop.id] = decodeCtc(
+            outTensor.data,
+            seqLen,
+            numClasses,
+            vocab,
+            allowed,
+          );
+        } finally {
+          try { if (typeof tensor.dispose === 'function') tensor.dispose(); } catch (_) {}
+          if (outputs) {
+            for (const key of Object.keys(outputs)) {
+              try {
+                if (outputs[key] && typeof outputs[key].dispose === 'function') {
+                  outputs[key].dispose();
+                }
+              } catch (_) {}
+            }
+          }
+        }
       }
 
       self.postMessage({

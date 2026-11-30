@@ -215,35 +215,145 @@ Careful Nature
 - Fake Out
 - Flare Blitz
 - Parting Shot
-- Knock Off`
+- Knock Off`,
+
+  5: `Dragapult (M) @ Focus Sash
+Ability: Infiltrator
+EVs: 2 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Dragon Darts
+- Phantom Force
+- U-turn
+- Will-O-Wisp
+
+Scizor (M) @ Scizorite
+Ability: Technician
+EVs: 32 HP / 32 Atk / 2 SpD
+Adamant Nature
+- Bullet Punch
+- U-turn
+- Swords Dance
+- Close Combat
+
+Rotom-Wash @ Sitrus Berry
+Ability: Levitate
+EVs: 32 HP / 32 Def / 2 SpA
+Bold Nature
+- Hydro Pump
+- Volt Switch
+- Will-O-Wisp
+- Pain Split
+
+Mimikyu (F) @ Life Orb
+Ability: Disguise
+EVs: 2 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Play Rough
+- Shadow Claw
+- Shadow Sneak
+- Swords Dance
+
+Dragonite (M) @ Lum Berry
+Ability: Multiscale
+EVs: 2 HP / 32 Atk / 32 Spe
+Adamant Nature
+- Extreme Speed
+- Outrage
+- Earthquake
+- Dragon Dance
+
+Garchomp (M) @ Choice Scarf
+Ability: Rough Skin
+EVs: 2 HP / 32 Atk / 32 Spe
+Jolly Nature
+- Earthquake
+- Outrage
+- Rock Slide
+- Stealth Rock`,
+
+  6: `Glimmora (F) @ Focus Sash
+Ability: Toxic Debris
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Stealth Rock
+- Mortal Spin
+- Sludge Wave
+- Earth Power
+
+Corviknight (M) @ Rocky Helmet
+Ability: Mirror Armor
+EVs: 32 HP / 32 Def / 2 SpD
+Impish Nature
+- Brave Bird
+- Body Press
+- Roost
+- Defog
+
+Hippowdon (M) @ Leftovers
+Ability: Sand Stream
+EVs: 32 HP / 32 Def / 2 SpD
+Impish Nature
+- Earthquake
+- Slack Off
+- Stealth Rock
+- Yawn
+
+Gholdengo @ Choice Scarf
+Ability: Good as Gold
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Make It Rain
+- Shadow Ball
+- Nasty Plot
+- Trick
+
+Volcarona (F) @ Sitrus Berry
+Ability: Flame Body
+EVs: 2 HP / 32 SpA / 32 Spe
+Timid Nature
+- Quiver Dance
+- Fiery Dance
+- Bug Buzz
+- Giga Drain
+
+Kingambit (M) @ Lum Berry
+Ability: Supreme Overlord
+EVs: 32 HP / 32 Atk / 2 SpD
+Adamant Nature
+- Kowtow Cleave
+- Sucker Punch
+- Iron Head
+- Swords Dance`
 };
 
 const SAMPLE_META = {
-  1: { title: '날씨 탈환 + 당신먼저 + 하드룸', subtitle: '파티 1 · 더블 배틀' },
-  2: { title: '사이코필드 & 메가리자몽Y', subtitle: '파티 2 · 더블 배틀' },
-  3: { title: '날따름 중심 스탠다드', subtitle: '파티 3 · 더블 배틀' },
-  4: { title: '신규 Z-메가진화 엔트리', subtitle: '샘플 파티 · 더블 배틀' }
+  1: { battleMode: 'doubles', title: '날씨 탈환 + 당신먼저 + 하드룸', subtitle: '파티 1 · 더블 배틀' },
+  2: { battleMode: 'doubles', title: '사이코필드 & 메가리자몽Y', subtitle: '파티 2 · 더블 배틀' },
+  3: { battleMode: 'doubles', title: '날따름 중심 스탠다드', subtitle: '파티 3 · 더블 배틀' },
+  4: { battleMode: 'doubles', title: '신규 Z-메가진화 엔트리', subtitle: '샘플 파티 · 더블 배틀' },
+  5: { battleMode: 'singles', title: '대면 스탠다드 & 메가핫삼', subtitle: '샘플 파티 · 싱글 배틀' },
+  6: { battleMode: 'singles', title: '기점 · 사이클 & 랭크업 구축', subtitle: '샘플 파티 · 싱글 배틀' }
 };
 
 const TYPE_INFO = {
-  Normal:   { ko: '노말',   ja: 'ノーマル',   en: 'Normal',   color: '#9099A1' },
-  Fire:     { ko: '불꽃',   ja: 'ほのお',     en: 'Fire',     color: '#FF9C54' },
-  Water:    { ko: '물',     ja: 'みず',       en: 'Water',    color: '#4D90D5' },
-  Grass:    { ko: '풀',     ja: 'くさ',       en: 'Grass',    color: '#63BB5B' },
-  Electric: { ko: '전기',   ja: 'でんき',     en: 'Electric', color: '#F3D23B' },
-  Ice:      { ko: '얼음',   ja: 'こおり',     en: 'Ice',      color: '#74CEC0' },
-  Fighting: { ko: '격투',   ja: 'かくとう',   en: 'Fighting', color: '#CE4069' },
-  Poison:   { ko: '독',     ja: 'どく',       en: 'Poison',   color: '#AB6AC8' },
-  Ground:   { ko: '땅',     ja: 'じめん',     en: 'Ground',   color: '#D97746' },
-  Flying:   { ko: '비행',   ja: 'ひこう',     en: 'Flying',   color: '#8FA8DD' },
-  Psychic:  { ko: '에스퍼', ja: 'エスパー',   en: 'Psychic',  color: '#F97176' },
-  Bug:      { ko: '벌레',   ja: 'むし',       en: 'Bug',      color: '#90C12C' },
-  Rock:     { ko: '바위',   ja: 'いわ',       en: 'Rock',     color: '#C7B78B' },
-  Ghost:    { ko: '고스트', ja: 'ゴースト',   en: 'Ghost',    color: '#5269AC' },
-  Dragon:   { ko: '드래곤', ja: 'ドラゴン',   en: 'Dragon',   color: '#0A6DC4' },
-  Dark:     { ko: '악',     ja: 'あく',       en: 'Dark',     color: '#5A5366' },
-  Steel:    { ko: '강철',   ja: 'はがね',     en: 'Steel',    color: '#5A8EA1' },
-  Fairy:    { ko: '페어리', ja: 'フェアリー', en: 'Fairy',    color: '#EC8FE6' }
+  Normal:   { ko: '노말',   ja: 'ノーマル',   en: 'Normal',   color: '#78828D' },
+  Fire:     { ko: '불꽃',   ja: 'ほのお',     en: 'Fire',     color: '#EA581C' },
+  Water:    { ko: '물',     ja: 'みず',       en: 'Water',    color: '#2680E0' },
+  Grass:    { ko: '풀',     ja: 'くさ',       en: 'Grass',    color: '#349B42' },
+  Electric: { ko: '전기',   ja: 'でんき',     en: 'Electric', color: '#E0B300' },
+  Ice:      { ko: '얼음',   ja: 'こおり',     en: 'Ice',      color: '#1FA198' },
+  Fighting: { ko: '격투',   ja: 'かくとう',   en: 'Fighting', color: '#D12B3B' },
+  Poison:   { ko: '독',     ja: 'どく',       en: 'Poison',   color: '#9344C2' },
+  Ground:   { ko: '땅',     ja: 'じめん',     en: 'Ground',   color: '#BD6C28' },
+  Flying:   { ko: '비행',   ja: 'ひこう',     en: 'Flying',   color: '#6282D4' },
+  Psychic:  { ko: '에스퍼', ja: 'エスパー',   en: 'Psychic',  color: '#E6427C' },
+  Bug:      { ko: '벌레',   ja: 'むし',       en: 'Bug',      color: '#749E18' },
+  Rock:     { ko: '바위',   ja: 'いわ',       en: 'Rock',     color: '#9A8752' },
+  Ghost:    { ko: '고스트', ja: 'ゴースト',   en: 'Ghost',    color: '#6852B3' },
+  Dragon:   { ko: '드래곤', ja: 'ドラゴン',   en: 'Dragon',   color: '#315AD4' },
+  Dark:     { ko: '악',     ja: 'あく',       en: 'Dark',     color: '#594F68' },
+  Steel:    { ko: '강철',   ja: 'はがね',     en: 'Steel',    color: '#4B8BA3' },
+  Fairy:    { ko: '페어리', ja: 'フェアリー', en: 'Fairy',    color: '#D652B8' }
 };
 
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
@@ -283,6 +393,7 @@ const NATURES = {
   Bashful: { ko: '수줍음',     ja: 'てれや',     en: 'Bashful', plus: null,  minus: null },
   Quirky:  { ko: '변덕',       ja: 'きまぐれ',   en: 'Quirky',  plus: null,  minus: null }
 };
+if (typeof window !== 'undefined') window.NATURES = NATURES;
 
 const D = window.POKEMON_DATA || { dex: {}, moves: {}, items: {}, abilities: {} };
 const LOOKUP = { dex: {}, items: {}, moves: {}, abilities: {}, natures: {} };
@@ -315,6 +426,13 @@ function toEnKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g,
       const baseJa = toKey(v.ja.replace(/\([^)]+\)/g, ''));
       if (!LOOKUP.dex[baseJa]) LOOKUP.dex[baseJa] = k;
     }
+    // Register explicit Male (-M / ♂) aliases for dimorphic male base forms (e.g. Basculegion, Indeedee, Meowstic, Oinkologne)
+    if (v.gender === 'M' && D.dex[`${k}f`]) {
+      LOOKUP.dex[`${k}m`] = k;
+      LOOKUP.dex[toEnKey(`${v.name}-M`)] = k;
+      LOOKUP.dex[toKey(`${v.ko}(♂)`)] = k;
+      if (v.ja) LOOKUP.dex[toKey(`${v.ja}(♂)`)] = k;
+    }
   }
   for (const [k, v] of Object.entries(D.items)) {
     LOOKUP.items[k] = k;
@@ -327,6 +445,34 @@ function toEnKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g,
     LOOKUP.moves[toEnKey(v.name)] = k;
     LOOKUP.moves[toKey(v.ko)] = k;
     if (v.ja) LOOKUP.moves[toKey(v.ja)] = k;
+  }
+  const LEGACY_KO_MOVE_ALIASES = {
+    '깨뜨리다': 'brickbreak',
+    '얼다바람': 'icywind',
+    '속이다': 'fakeout',
+    '탐내다': 'covet',
+    '두번치기': 'doublekick',
+    '머드숏': 'mudshot',
+    '메탈크로우': 'metalclaw',
+    '섀도크루': 'shadowclaw',
+    '락블레스트': 'rockblast',
+    '뒀다쓰기': 'lastresort',
+    '라스트버지': 'lusterpurge',
+    '기관총': 'bulletseed',
+    '뛰어오르다': 'bounce',
+    '벌레먹음': 'bugbite',
+    '메지컬리프': 'magicalleaf',
+    '블러스트번': 'blastburn',
+    '가로챔': 'snatch',
+    '멀리짖음': 'howl',
+    '태만함': 'slackoff',
+    '배껴그리기': 'doodle',
+    '엑셀브레이크': 'collisioncourse',
+    '퍼스트가드': 'quickguard'
+  };
+  for (const [aliasKo, targetId] of Object.entries(LEGACY_KO_MOVE_ALIASES)) {
+    const key = toKey(aliasKo);
+    if (D.moves[targetId] && !LOOKUP.moves[key]) LOOKUP.moves[key] = targetId;
   }
   for (const [k, v] of Object.entries(D.abilities)) {
     LOOKUP.abilities[k] = k;
@@ -452,10 +598,18 @@ function parseShowdownPaste(rawText, defaultShowMega, opts = {}) {
       spRaw = paren[2].trim();
     }
 
-    const spId = LOOKUP.dex[toEnKey(spRaw)] || LOOKUP.dex[toKey(spRaw)];
+    let spId = LOOKUP.dex[toEnKey(spRaw)] || LOOKUP.dex[toKey(spRaw)];
     if (!spId || !D.dex[spId]) continue;
 
+    // Resolve dimorphic gender forms: e.g. "Basculegion (F)" -> basculegionf; "Basculegion" (without -F / (F)) -> male basculegion
+    if (gender === 'F' && D.dex[`${spId}f`] && D.dex[spId].gender === 'M') {
+      spId = `${spId}f`;
+    } else if (gender === 'M' && D.dex[spId].forme === 'F' && D.dex[spId].base && D.dex[D.dex[spId].base]) {
+      spId = D.dex[spId].base;
+    }
+
     const spEntry = D.dex[spId];
+    const resolvedGender = (spEntry.gender === 'M' || spEntry.gender === 'F') ? spEntry.gender : (gender || spEntry.gender || '');
     const itemId = LOOKUP.items[toEnKey(itemRaw)] || LOOKUP.items[toKey(itemRaw)] || '';
     let abilityRaw = spEntry.ab ? (spEntry.ab[0] || '') : '';
     let nature = 'Serious';
@@ -506,7 +660,7 @@ function parseShowdownPaste(rawText, defaultShowMega, opts = {}) {
 
     party.push({
       speciesId: spId,
-      gender: gender || spEntry.gender || '',
+      gender: resolvedGender,
       itemId,
       abilityId: LOOKUP.abilities[toEnKey(abilityRaw)] || LOOKUP.abilities[toKey(abilityRaw)] || abilityRaw,
       nature,
