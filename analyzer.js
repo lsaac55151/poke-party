@@ -805,7 +805,7 @@
     const topAbId = (rankedProf.topAbilities && rankedProf.topAbilities[0] && rankedProf.topAbilities[0].abilityId) || '';
     const effectiveAbForAtk = spAbIds.length === 1
       ? spAbIds[0]
-      : (topAbId || spAbIds.find(a => NORMAL_SKIN_ABILITIES[a] || a === 'liquidvoice' || a === 'drought' || a === 'drizzle' || a === 'sandstream' || a === 'snowwarning') || spAbIds[0] || '');
+      : (topAbId || spAbIds.find(a => NORMAL_SKIN_ABILITIES[a] || a === 'liquidvoice' || a === 'drought' || a === 'orichalcumpulse' || a === 'megasol' || a === 'drizzle' || a === 'sandstream' || a === 'snowwarning') || spAbIds[0] || '');
 
     const atkTypes = [];
     for (const tm of rankedProf.topMoves.slice(0, 4)) {
@@ -814,7 +814,7 @@
       if (!mv || mv.cat === 'Status') continue;
       let tp = resolveMoveEffectiveType(mv, effectiveAbForAtk, null, true);
       if (mid === 'weatherball' && tp === 'Normal') {
-        if (spAbIds.includes('drought') || spAbIds.includes('orichalcumpulse')) tp = 'Fire';
+        if (spAbIds.includes('drought') || spAbIds.includes('orichalcumpulse') || spAbIds.includes('megasol')) tp = 'Fire';
         else if (spAbIds.includes('drizzle')) tp = 'Water';
         else if (spAbIds.includes('sandstream')) tp = 'Rock';
         else if (spAbIds.includes('snowwarning')) tp = 'Ice';
@@ -1294,7 +1294,7 @@
         const spAbIds = (sp.ab || []).map(a => normId(a)).filter(Boolean);
         const effectiveAbForAtk = spAbIds.length === 1
           ? spAbIds[0]
-          : (topAbId || spAbIds.find(a => NORMAL_SKIN_ABILITIES[a] || a === 'liquidvoice' || a === 'drought' || a === 'drizzle' || a === 'sandstream' || a === 'snowwarning') || spAbIds[0] || '');
+          : (topAbId || spAbIds.find(a => NORMAL_SKIN_ABILITIES[a] || a === 'liquidvoice' || a === 'drought' || a === 'orichalcumpulse' || a === 'megasol' || a === 'drizzle' || a === 'sandstream' || a === 'snowwarning') || spAbIds[0] || '');
 
         const atkTypes = [];
         for (const mid of topMoves) {
@@ -1302,7 +1302,7 @@
           if (!mv || mv.cat === 'Status') continue;
           let tp = resolveMoveEffectiveType(mv, effectiveAbForAtk, null, true);
           if (mid === 'weatherball' && tp === 'Normal') {
-            if (spAbIds.includes('drought') || spAbIds.includes('orichalcumpulse')) tp = 'Fire';
+            if (spAbIds.includes('drought') || spAbIds.includes('orichalcumpulse') || spAbIds.includes('megasol')) tp = 'Fire';
             else if (spAbIds.includes('drizzle')) tp = 'Water';
             else if (spAbIds.includes('sandstream')) tp = 'Rock';
             else if (spAbIds.includes('snowwarning')) tp = 'Ice';
@@ -1631,12 +1631,16 @@
     return mult;
   }
 
+  const SELF_WEATHER_BALL_ABILITIES = new Set([
+    'drought', 'orichalcumpulse', 'megasol', 'drizzle', 'sandstream', 'snowwarning'
+  ]);
+
   function resolveMoveBaseContextType(mv, attackerAbilityId = '', teamContext = null) {
     if (!mv) return 'Normal';
     const mid = normId(mv.id || mv.name);
     const ab = normId(attackerAbilityId);
     if (mid === 'weatherball') {
-      if (ab === 'drought' || ab === 'orichalcumpulse') return 'Fire';
+      if (ab === 'drought' || ab === 'orichalcumpulse' || ab === 'megasol') return 'Fire';
       if (ab === 'drizzle') return 'Water';
       if (ab === 'sandstream') return 'Rock';
       if (ab === 'snowwarning') return 'Ice';
@@ -2004,14 +2008,16 @@
   function classifySlotDamageRole(s) {
     let physScore = 0;
     let specScore = 0;
+    const ab = s && s.shownAbilId;
     for (const mv of (s && s.moves ? s.moves : [])) {
-      if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 55) continue;
-      const weight = (mv.bp || 0) >= 75 ? 2 : 1;
+      if (!mv || mv.cat === 'Status') continue;
+      const effBp = (mv.id === 'weatherball' && SELF_WEATHER_BALL_ABILITIES.has(ab)) ? 100 : (mv.bp || 0);
+      if (effBp < 55) continue;
+      const weight = effBp >= 75 ? 2 : 1;
       if (mv.cat === 'Physical') physScore += weight;
       else if (mv.cat === 'Special') specScore += weight;
     }
     const rs = (s && s.realStats) || {};
-    const ab = s && s.shownAbilId;
     const atkEff = (ab === 'hugepower' || ab === 'purepower') ? (rs.atk || 0) * 2 : (rs.atk || 0);
     const sp = (s && s.slot && s.slot.sp) || {};
     const isPhysDedicated = physScore >= 2 && (atkEff >= 135 || Number(sp.atk || 0) >= 16);
@@ -2042,10 +2048,12 @@
             const rawType = mv.type || 'Normal';
             const typeChangedByAbility = Boolean(
               incMod && effType !== rawType &&
-              (NORMAL_SKIN_ABILITIES[s.shownAbilId] || s.shownAbilId === 'normalize' || s.shownAbilId === 'liquidvoice')
+              (NORMAL_SKIN_ABILITIES[s.shownAbilId] || s.shownAbilId === 'normalize' || s.shownAbilId === 'liquidvoice' ||
+                (mv.id === 'weatherball' && SELF_WEATHER_BALL_ABILITIES.has(s.shownAbilId)))
             );
             const skinBoosted = isSkinBoostedMove(mv, s.shownAbilId, teamContext, incMod);
-            const effBp = Math.round((mv.bp || 0) * (skinBoosted ? 1.2 : 1));
+            const baseBp = (mv.id === 'weatherball' && effType !== 'Normal') ? 100 : (mv.bp || 0);
+            const effBp = Math.round(baseBp * (skinBoosted ? 1.2 : 1));
             if (isStab) hasStab = true;
             if (mv.cat === 'Physical') hasPhysical = true;
             if (mv.cat === 'Special') hasSpecial = true;
@@ -2097,7 +2105,8 @@
             const rawType = mv.type || 'Normal';
             const typeChangedByAbility = Boolean(
               incMod && effType !== rawType &&
-              (NORMAL_SKIN_ABILITIES[s.shownAbilId] || s.shownAbilId === 'normalize' || s.shownAbilId === 'liquidvoice')
+              (NORMAL_SKIN_ABILITIES[s.shownAbilId] || s.shownAbilId === 'normalize' || s.shownAbilId === 'liquidvoice' ||
+                (mv.id === 'weatherball' && SELF_WEATHER_BALL_ABILITIES.has(s.shownAbilId)))
             );
             seHits.push({
               slotIndex: s.slotIndex,
@@ -2805,6 +2814,16 @@
     'lastresort', 'dreameater', 'belch', 'burnup', 'steelbeam', 'mindblown', 'chloroblast'
   ]);
 
+  function isSolarChargeMove(mid) {
+    return mid === 'solarbeam' || mid === 'solarblade';
+  }
+
+  function isUnreliableAttackMove(mid, abilityId = '') {
+    if (!mid || !UNRELIABLE_ATTACK_MOVES.has(mid)) return false;
+    if (normId(abilityId) === 'megasol' && isSolarChargeMove(mid)) return false;
+    return true;
+  }
+
   /**
    * Compute effective move accuracy (%) accounting for ability, item, and weather.
    */
@@ -2816,10 +2835,11 @@
 
     const ab = normId(opts.abilityId);
     if (ab === 'noguard') return 100;
-    if ((mv.id === 'hurricane' || mv.id === 'thunder') && opts.rainSetter) return 100;
-    if (mv.id === 'blizzard' && opts.snowSetter) return 100;
+    const isMegaSol = ab === 'megasol';
+    if (!isMegaSol && (mv.id === 'hurricane' || mv.id === 'thunder') && opts.rainSetter) return 100;
+    if (!isMegaSol && mv.id === 'blizzard' && opts.snowSetter) return 100;
 
-    let acc = rawAcc;
+    let acc = (isMegaSol && (mv.id === 'hurricane' || mv.id === 'thunder')) ? 50 : rawAcc;
     if (ab === 'compoundeyes') acc *= 1.3;
     else if (ab === 'hustle' && mv.cat === 'Physical') acc *= 0.8;
 
@@ -2832,10 +2852,17 @@
   function calcCompetitiveMovePower(mv, accOpts = {}) {
     if (!mv || mv.cat === 'Status') return 0;
     const effOpts = typeof accOpts === 'string' ? { abilityId: accOpts } : (accOpts || {});
+    const ab = normId(effOpts.abilityId);
     const accFactor = getEffectiveMoveAccuracy(mv, effOpts) / 100;
     const skinMult = isSkinBoostedMove(mv, effOpts.abilityId, effOpts.teamContext || null, effOpts.includeModifiers !== false) ? 1.2 : 1;
-    let power = (Number(mv.bp) || 0) * skinMult * accFactor;
-    if (UNRELIABLE_ATTACK_MOVES.has(mv.id)) power -= 90;
+    let baseBp = Number(mv.bp) || 0;
+    if (mv.id === 'weatherball') {
+      const hasWeather = SELF_WEATHER_BALL_ABILITIES.has(ab) ||
+        Boolean(effOpts.teamContext && Array.isArray(effOpts.teamContext.activeWeathers) && effOpts.teamContext.activeWeathers.length);
+      if (hasWeather) baseBp = 100;
+    }
+    let power = baseBp * skinMult * accFactor;
+    if (isUnreliableAttackMove(mv.id, ab)) power -= 90;
     return power;
   }
 
@@ -3701,10 +3728,10 @@
   function calcMetaPressureMoveBp(mv, abilityId = '', teamContext = null) {
     if (!mv || mv.cat === 'Status') return { rawBp: 0, effBp: 0 };
     const mid = normId(mv.id || mv.name);
-    if (!mid || META_PRESSURE_CHIP_SKIP.has(mid) || UNRELIABLE_ATTACK_MOVES.has(mid)) {
+    const ab = normId(abilityId);
+    if (!mid || META_PRESSURE_CHIP_SKIP.has(mid) || isUnreliableAttackMove(mid, ab)) {
       return { rawBp: 0, effBp: 0 };
     }
-    const ab = normId(abilityId);
     let bp = Number(mv.bp) || 0;
     if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
     else if ((mid === 'heavyslam' || mid === 'heatcrash') && bp === 0) bp = 100;
@@ -3721,7 +3748,7 @@
     else if (['iciclespear', 'rockblast', 'bulletseed', 'bonerush', 'pinmissile', 'watershuriken'].includes(mid)) {
       bp = ab === 'skilllink' ? 100 : 75;
     } else if (mid === 'weatherball') {
-      const hasWeather = ab === 'drought' || ab === 'drizzle' || ab === 'sandstream' || ab === 'snowwarning' || ab === 'orichalcumpulse' ||
+      const hasWeather = SELF_WEATHER_BALL_ABILITIES.has(ab) ||
         Boolean(teamContext && Array.isArray(teamContext.activeWeathers) && teamContext.activeWeathers.length);
       bp = hasWeather ? 100 : 50;
     }
@@ -3914,20 +3941,21 @@
   function evalAttackerMoveDamageVsTarget(attackerInfo, mv, targetDef, matchupField, battleMode = 'doubles') {
     if (!attackerInfo || !mv || mv.cat === 'Status' || !targetDef) return null;
     const mid = normId(mv.id || mv.name);
-    if (!mid || META_PRESSURE_CHIP_SKIP.has(mid) || UNRELIABLE_ATTACK_MOVES.has(mid)) return null;
-    const isDoubles = battleMode === 'doubles';
-    const spEntry = attackerInfo.spEntry;
     const incMod = attackerInfo.includeModifiers !== false;
     const ab = incMod ? normId(attackerInfo.abId || '') : '';
+    if (!mid || META_PRESSURE_CHIP_SKIP.has(mid) || isUnreliableAttackMove(mid, ab)) return null;
+    const isDoubles = battleMode === 'doubles';
+    const spEntry = attackerInfo.spEntry;
     const it = incMod ? normId(attackerInfo.itemId || '') : '';
     const types = (spEntry && spEntry.types) || ['Normal'];
     const realStats = attackerInfo.realStats || {};
     const terrains = (matchupField && Array.isArray(matchupField.effectiveTerrains)) ? matchupField.effectiveTerrains : [];
     const weathers = (matchupField && Array.isArray(matchupField.effectiveWeathers)) ? matchupField.effectiveWeathers : [];
-    const hasSun = weathers.includes('sun');
-    const hasRain = weathers.includes('rain');
-    const hasSand = weathers.includes('sand');
-    const hasSnow = weathers.includes('snow');
+    const isMegaSol = ab === 'megasol';
+    const hasSun = isMegaSol || weathers.includes('sun');
+    const hasRain = !isMegaSol && weathers.includes('rain');
+    const hasSand = !isMegaSol && weathers.includes('sand');
+    const hasSnow = !isMegaSol && weathers.includes('snow');
     const hasGrassy = terrains.includes('grassy');
     const hasPsychic = terrains.includes('psychic');
     const hasElectric = terrains.includes('electric');
@@ -4047,8 +4075,8 @@
     if (ab === 'tintedlens' && mult < 1) extra *= 2.0;
 
     if (hasSun) {
-      if (mtype === 'Fire') extra *= 1.5;
-      else if (mtype === 'Water' && mid !== 'hydrosteam') extra *= 0.5;
+      if (mtype === 'Fire' || mid === 'hydrosteam') extra *= 1.5;
+      else if (mtype === 'Water') extra *= 0.5;
     } else if (hasRain) {
       if (mtype === 'Water') extra *= 1.5;
       else if (mtype === 'Fire') extra *= 0.5;
@@ -4831,7 +4859,7 @@
     else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
     else if (mid === 'eruption' || mid === 'waterspout') bp = 150;
     else if (mid === 'weatherball') {
-      if (hasAb('drought') || hasAb('orichalcumpulse')) { mtype = 'Fire'; bp = 100; }
+      if (hasAb('drought') || hasAb('orichalcumpulse') || hasAb('megasol')) { mtype = 'Fire'; bp = 100; }
       else if (hasAb('drizzle')) { mtype = 'Water'; bp = 100; }
       else if (hasAb('sandstream')) { mtype = 'Rock'; bp = 100; }
       else if (hasAb('snowwarning')) { mtype = 'Ice'; bp = 100; }
@@ -4876,8 +4904,8 @@
     if (hasAb('punkrock') && SP_ADV_SOUND_MOVES.has(mid)) extra *= 1.3;
     if (hasAb('waterbubble') && mtype === 'Water') extra *= 2.0;
     let terrainBoosted = '';
-    if (hasAb('drought') && mtype === 'Fire') { extra *= 1.5; tag = tag || 'sun'; }
-    if (hasAb('orichalcumpulse') && mtype === 'Fire') { extra *= 1.5; tag = tag || 'sun'; }
+    if ((hasAb('drought') || hasAb('orichalcumpulse') || hasAb('megasol')) && (mtype === 'Fire' || mid === 'hydrosteam')) { extra *= 1.5; tag = tag || 'sun'; }
+    if ((hasAb('drought') || hasAb('orichalcumpulse') || hasAb('megasol')) && mtype === 'Water' && mid !== 'hydrosteam') { extra *= 0.5; }
     if (hasAb('orichalcumpulse') && cat === 'Physical' && !usesDef) { extra *= 1.3333; }
     if (hasAb('drizzle') && mtype === 'Water') { extra *= 1.5; tag = tag || 'rain'; }
     if (hasAb('psychicsurge') && mtype === 'Psychic') { extra *= 1.3; tag = tag || 'pterrain'; terrainBoosted = 'psychic'; }
@@ -5418,7 +5446,7 @@
         for (const candMv of s.moves) {
           if (!candMv || candMv.cat === 'Status') continue;
           const cmid = normId(candMv.id || candMv.name);
-          if (!cmid || META_PRESSURE_CHIP_SKIP.has(cmid) || UNRELIABLE_ATTACK_MOVES.has(cmid)) continue;
+          if (!cmid || META_PRESSURE_CHIP_SKIP.has(cmid) || isUnreliableAttackMove(cmid, ab)) continue;
           if (isMoveBlockedByTargetInMatchup(candMv, ab, sp, resolvedEffAbId, resolvedTopItemId, matchupField, matchupCtx)) continue;
           const m = getMoveEffectiveness(candMv, sp.types || ['Normal'], s.shownAbilId, matchupCtx, incMod);
           if (m < 2) continue;
@@ -5763,11 +5791,12 @@
 
     const bestByType = new Map();
     for (const mid of learnset) {
-      if (HIGH_POWER_COV_SKIP.has(mid)) continue;
+      if (HIGH_POWER_COV_SKIP.has(mid) && !(repTypeAb === 'megasol' && isSolarChargeMove(mid))) continue;
       if (isDoubles && DOUBLES_LOCKIN_SKIP.has(mid)) continue;
       const mv = movesMap[mid];
       if (!mv || mv.cat === 'Status') continue;
-      const bp = Number(mv.bp) || 0;
+      let bp = Number(mv.bp) || 0;
+      if (mid === 'weatherball' && SELF_WEATHER_BALL_ABILITIES.has(repTypeAb)) bp = 100;
       if (bp < minBp) continue;
       if (mv.cat === 'Physical' && !usePhys) continue;
       if (mv.cat === 'Special' && !useSpec) continue;
@@ -6655,9 +6684,10 @@
     const rainSetter = active.find(s => s.shownAbilId === 'drizzle' || s.moves.some(m => m.id === 'raindance'));
     const hasSunSetter = Boolean(sunSetter);
     for (const s of active) {
+      const hasMegaSol = s.includeModifiers !== false && s.shownAbilId === 'megasol';
       const hasSolar = s.moves.some(m => m.id === 'solarbeam' || m.id === 'solarblade');
       const hasWeatherBall = s.moves.some(m => m.id === 'weatherball');
-      if (hasSolar) {
+      if (hasSolar && !hasMegaSol) {
         const solarMons = [toMonRef(s)];
         if (sunSetter && sunSetter.slotIndex !== s.slotIndex) solarMons.push(toMonRef(sunSetter));
         if (hasSunSetter && hasWeatherBall) {
@@ -6695,7 +6725,7 @@
           });
         }
       }
-      if (rainSetter && !sunSetter && (s.activeSp.types || []).includes('Fire')) {
+      if (rainSetter && !sunSetter && !hasMegaSol && (s.activeSp.types || []).includes('Fire')) {
         const fMove = s.moves.find(m => resolveMoveEffectiveType(m, s.shownAbilId, auditTeamCtx, s.includeModifiers !== false) === 'Fire' && m.cat !== 'Status' && (m.bp || 0) >= 50);
         if (fMove) {
           const cfMons = [toMonRef(s, { move: fMove })];
@@ -6778,13 +6808,16 @@
     for (const s of active) {
       const hasVictoryStarAlly = battleMode === 'doubles' && active.some(p => p !== s && p.shownAbilId === 'victorystar');
       for (const mv of s.moves) {
-        if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 55) continue;
+        if (!mv || mv.cat === 'Status') continue;
         let tp = resolveMoveEffectiveType(mv, s.shownAbilId, auditTeamCtx, s.includeModifiers !== false);
         if (mv.id === 'weatherball' && tp === 'Normal') {
-          if (s.shownAbilId === 'drizzle' || (rainSetter && !sunSetter)) tp = 'Water';
+          if (s.shownAbilId === 'megasol') tp = 'Fire';
+          else if (s.shownAbilId === 'drizzle' || (rainSetter && !sunSetter)) tp = 'Water';
           else if (s.shownAbilId === 'drought' || s.shownAbilId === 'orichalcumpulse' || (sunSetter && !rainSetter)) tp = 'Fire';
           else if (s.shownAbilId === 'snowwarning' || snowSetter) tp = 'Ice';
         }
+        const effBp = (mv.id === 'weatherball' && tp !== 'Normal') ? 100 : (mv.bp || 0);
+        if (effBp < 55) continue;
         if (!movesByType.has(tp)) movesByType.set(tp, []);
         const acc = getEffectiveMoveAccuracy(mv, {
           abilityId: s.shownAbilId,
@@ -7928,7 +7961,11 @@
         passiveSlotList.push(s);
       }
 
-      if (weatherAbuseAbs.has(s.shownAbilId) || s.moves.some(m => weatherAbuseMoves.has(m.id))) weatherAbuserCount++;
+      const isMegaSol = s.shownAbilId === 'megasol';
+      const hasWeatherAbuseMove = s.moves.some(m =>
+        weatherAbuseMoves.has(m.id) && !(isMegaSol && (m.id === 'weatherball' || m.id === 'solarbeam' || m.id === 'solarblade'))
+      );
+      if (weatherAbuseAbs.has(s.shownAbilId) || hasWeatherAbuseMove) weatherAbuserCount++;
       if (s.moves.some(m => m.id === 'expandingforce')) expandingForceCount++;
       if (s.moves.some(m => m.id === 'grassyglide')) grassyGlideCount++;
       if (s.moves.some(m => m.id === 'risingvoltage')) risingVoltageCount++;
@@ -8956,6 +8993,11 @@
     const types = (s.activeSp && s.activeSp.types) || ['Normal'];
     const isDoubles = teamCtx.isDoubles;
     const grounded = isSlotGrounded(types, ab, it);
+    const isMegaSol = ab === 'megasol';
+    const slotHasSun = isMegaSol || teamCtx.hasSun;
+    const slotHasRain = !isMegaSol && teamCtx.hasRain;
+    const slotHasSand = !isMegaSol && teamCtx.hasSand;
+    const slotHasSnow = !isMegaSol && teamCtx.hasSnow;
     const out = [];
 
     for (const mv of (s.moves || [])) {
@@ -8974,10 +9016,10 @@
       else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
       else if (mid === 'eruption' || mid === 'waterspout') bp = 150;
       else if (mid === 'weatherball') {
-        if (teamCtx.hasSun) { mtype = 'Fire'; bp = 100; }
-        else if (teamCtx.hasRain) { mtype = 'Water'; bp = 100; }
-        else if (teamCtx.hasSand) { mtype = 'Rock'; bp = 100; }
-        else if (teamCtx.hasSnow) { mtype = 'Ice'; bp = 100; }
+        if (slotHasSun) { mtype = 'Fire'; bp = 100; }
+        else if (slotHasRain) { mtype = 'Water'; bp = 100; }
+        else if (slotHasSand) { mtype = 'Rock'; bp = 100; }
+        else if (slotHasSnow) { mtype = 'Ice'; bp = 100; }
         else bp = 50;
       } else if (mid === 'expandingforce' && teamCtx.hasPsychic && grounded) {
         bp = 120;
@@ -9038,10 +9080,10 @@
       else if (it === 'punchingglove' && SP_ADV_PUNCH_MOVES.has(mid)) extra *= 1.1;
       if (SP_ADV_TYPE_BOOST_ITEMS[it] === mtype) extra *= 1.2;
 
-      if (teamCtx.hasSun) {
-        if (mtype === 'Fire') extra *= 1.5;
-        else if (mtype === 'Water' && mid !== 'hydrosteam') extra *= 0.5;
-      } else if (teamCtx.hasRain) {
+      if (slotHasSun) {
+        if (mtype === 'Fire' || mid === 'hydrosteam') extra *= 1.5;
+        else if (mtype === 'Water') extra *= 0.5;
+      } else if (slotHasRain) {
         if (mtype === 'Water') extra *= 1.5;
         else if (mtype === 'Fire') extra *= 0.5;
       }
@@ -9063,6 +9105,7 @@
         isSpread,
         stab,
         extra,
+        megaSol: isMegaSol,
         isLastRespects: mid === 'lastrespects',
         maxStacks: mid === 'lastrespects' ? (isDoubles ? 3 : 2) : 0,
         expertBelt: it === 'expertbelt',
@@ -9081,15 +9124,15 @@
 
     for (const tgt of (defenseTargets || [])) {
       const tgtHp = spAdvCalcStat('hp', tgt.bs.hp, tgt.sp.hp, tgt.nat, tgt.id);
-      let tgtDef = spAdvCalcStat('def', tgt.bs.def, tgt.sp.def, tgt.nat, tgt.id);
-      let tgtSpd = spAdvCalcStat('spd', tgt.bs.spd, tgt.sp.spd, tgt.nat, tgt.id);
-      if (tgt.item === 'assaultvest') tgtSpd = Math.floor(tgtSpd * 1.5);
+      let tgtDefBase = spAdvCalcStat('def', tgt.bs.def, tgt.sp.def, tgt.nat, tgt.id);
+      let tgtSpdBase = spAdvCalcStat('spd', tgt.bs.spd, tgt.sp.spd, tgt.nat, tgt.id);
+      if (tgt.item === 'assaultvest') tgtSpdBase = Math.floor(tgtSpdBase * 1.5);
       else if (tgt.item === 'eviolite') {
-        tgtDef = Math.floor(tgtDef * 1.5);
-        tgtSpd = Math.floor(tgtSpd * 1.5);
+        tgtDefBase = Math.floor(tgtDefBase * 1.5);
+        tgtSpdBase = Math.floor(tgtSpdBase * 1.5);
       }
-      if (teamCtx.hasSand && tgt.types.includes('Rock')) tgtSpd = Math.floor(tgtSpd * 1.5);
-      if (teamCtx.hasSnow && tgt.types.includes('Ice')) tgtDef = Math.floor(tgtDef * 1.5);
+      const tgtDefWeather = (teamCtx.hasSnow && tgt.types.includes('Ice')) ? Math.floor(tgtDefBase * 1.5) : tgtDefBase;
+      const tgtSpdWeather = (teamCtx.hasSand && tgt.types.includes('Rock')) ? Math.floor(tgtSpdBase * 1.5) : tgtSpdBase;
 
       let best = null;
       let lastRespectsEval = null;
@@ -9118,7 +9161,9 @@
         if (tAb === 'multiscale' || tAb === 'shadowshield') ex *= 0.5;
 
         const atkVal = mv.statKey === 'def' ? defStats.def : offStats[mv.statKey];
-        let defVal = mv.cat === 'Physical' ? tgtDef : tgtSpd;
+        const effTgtDef = mv.megaSol ? tgtDefBase : tgtDefWeather;
+        const effTgtSpd = mv.megaSol ? tgtSpdBase : tgtSpdWeather;
+        let defVal = mv.cat === 'Physical' ? effTgtDef : effTgtSpd;
         if (tAb === 'furcoat' && mv.cat === 'Physical') defVal *= 2;
         if (tAb === 'icescales' && mv.cat === 'Special') defVal *= 2;
         const tgtBerryType = (tgt.item && SP_ADV_RESIST_BERRIES[tgt.item]) ? SP_ADV_RESIST_BERRIES[tgt.item] : '';
