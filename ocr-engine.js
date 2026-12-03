@@ -1661,7 +1661,7 @@
 
     dbPromise = (async () => {
       if (onProgress) onProgress({ stageKey: 'loading_champions_db', stage: '챔피언스 데이터 불러오는 중...', ratio: 0.08 });
-      const url = new URL('data/champions-db.json?v=20261118a', ENGINE_BASE_URL).href;
+      const url = new URL('data/champions-db.json?v=20261204a', ENGINE_BASE_URL).href;
       const res = await fetchWithTimeout(url, undefined, 15000);
       if (!res.ok) throw new Error(ocrText('dbLoadErr', { status: res.status }));
       const json = hydrateDbJapaneseNames(await res.json());

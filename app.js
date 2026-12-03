@@ -4921,6 +4921,10 @@ function renderAzMetaThreatsPanel(analysis) {
   };
   const getVerdictText = (r) => {
     if (r.verdict === 'favorable') return t('azMetaFav');
+    if (r.verdictDetail === 'commanderRisk') return t('azMetaCommanderRisk');
+    if (r.verdictDetail === 'ohkoBreaksCheck') return t('azMetaOhkoBreaksCheck');
+    if (r.verdictDetail === 'twoHitCheckBreak') return t('azMetaTwoHitCheckBreak');
+    if (r.verdictDetail === 'multiHitGrind') return t('azMetaMultiHitGrind');
     if (r.verdict === 'vulnerable') return t('azMetaVuln');
     if (r.verdictDetail === 'mutualSpeed') return t('azMetaMutualSpeed');
     if (r.verdictDetail === 'noSwitchOutspeed') return t('azMetaNoSwitchOutspeed');
@@ -9287,7 +9291,10 @@ function buildAzExplorer_meta(ctx, tab, query) {
   const verdictCls = { favorable: 'good', even: 'caution', vulnerable: 'warn' };
   const getVerdictText = (r) => {
     if (r.verdict === 'favorable') return t('azMetaFav');
+    if (r.verdictDetail === 'commanderRisk') return t('azMetaCommanderRisk');
     if (r.verdictDetail === 'ohkoBreaksCheck') return t('azMetaOhkoBreaksCheck');
+    if (r.verdictDetail === 'twoHitCheckBreak') return t('azMetaTwoHitCheckBreak');
+    if (r.verdictDetail === 'multiHitGrind') return t('azMetaMultiHitGrind');
     if (r.verdict === 'vulnerable') return t('azMetaVuln');
     if (r.verdictDetail === 'mutualSpeed') return t('azMetaMutualSpeed');
     if (r.verdictDetail === 'noSwitchOutspeed') return t('azMetaNoSwitchOutspeed');
@@ -9756,7 +9763,7 @@ function buildAzExplorer_meta(ctx, tab, query) {
                       <img src="${getSpriteUrl(ss.speciesEntry.sprite)}" onerror="onSpriteError(this,'${ss.speciesEntry.sprite}','${ss.speciesEntry.sprite}',${ss.speciesEntry.num})" alt="" />
                       <span>#${ss.slotIndex + 1} ${escapeOcrHtml(azPick(ss.speciesEntry))}</span>
                       <strong>${escapeOcrHtml(azPick(ss.move))} ${ss.mult}×</strong>
-                      <span class="az-meta-reason-tag">${escapeOcrHtml(t(`azMetaMpReason_${ss.reason}`))}</span>
+                      <span class="az-meta-reason-tag">${escapeOcrHtml(t(`azMetaMpReason_${ss.reason}`))}${ss.canOhko === false ? ` · ${escapeOcrHtml(t('azMetaHit2Tag'))}` : ''}</span>
                     </span>`).join('')
                   : `<span class="az-chip warn">${escapeOcrHtml(t('azMetaMpThreatNone'))}</span>`}
               </div>
@@ -10219,7 +10226,7 @@ function openMpPopoverFromEl(anchorEl, pin = false) {
         <div class="az-mp-pop-right">
           <div class="az-mp-pop-move">${escapeOcrHtml(moveName ? `${moveName} ${mt.mult}×` : `${mt.mult}×`)}</div>
           <div class="az-mp-pop-tags">
-            ${reasonTxt ? `<span class="az-mp-pop-reason">${escapeOcrHtml(reasonTxt)}</span>` : ''}
+            ${reasonTxt ? `<span class="az-mp-pop-reason">${escapeOcrHtml(reasonTxt)}${mt.canOhko === false ? ` · ${escapeOcrHtml(t('azMetaHit2Tag'))}` : ''}</span>` : ''}
             ${mt.fillsGap ? `<span class="az-mp-pop-gap-tag">${escapeOcrHtml(t('azMpPopGapBadge'))}</span>` : ''}
           </div>
         </div>

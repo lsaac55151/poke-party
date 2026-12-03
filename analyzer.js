@@ -427,7 +427,7 @@
       }
       try {
         if (!root.location || root.location.protocol !== 'file:') {
-          const res = await fetchWithTimeout('./data/champions-db.json?v=20261118a', undefined, 12000);
+          const res = await fetchWithTimeout('./data/champions-db.json?v=20261204a', undefined, 12000);
           if (res.ok) {
             dbCache = await res.json();
             return dbCache;
@@ -436,7 +436,7 @@
       } catch (_) {}
 
       try {
-        dbCache = await loadScriptFallback('./data/champions-db-data.js?v=20261118a');
+        dbCache = await loadScriptFallback('./data/champions-db-data.js?v=20261204a');
         return dbCache;
       } catch (_) {
         return null;
@@ -666,8 +666,8 @@
   // Battle data provided by Pokémon Champions Battle Data (https://championsbattledata.com/)
   // Reasonable client-side TTL caching (12h) to minimize duplicate requests; never mirrored in repo.
   const LIVE_RANKED_API_URL = 'https://championsbattledata.com/api';
-  const LIVE_RANKED_CACHE_KEY = 'champions_ranked_meta_v6';
-  const LIVE_RANKED_CACHE_VERSION = 6;
+  const LIVE_RANKED_CACHE_KEY = 'champions_ranked_meta_v8';
+  const LIVE_RANKED_CACHE_VERSION = 8;
   const LIVE_RANKED_TTL_MS = 12 * 60 * 60 * 1000;
   const LIVE_RANKED_TOP_LIMIT = 25;
   const LIVE_RANKED_ITEM_LIMIT = 6;
@@ -760,7 +760,8 @@
     const out = [];
     const seen = new Set();
     for (const rawId of rawIds) {
-      const pid = normId(rawId);
+      const nid = normId(rawId);
+      const pid = (nid && dex[nid]) ? getCanonicalMateKey(dex[nid], dex) : nid;
       if (!pid || !dex[pid] || seen.has(pid)) continue;
       seen.add(pid);
       out.push({
@@ -1262,10 +1263,30 @@
     const dex = getDex();
     const movesMap = getMoves();
     const itemsMap = getItems();
-    const itemToMega = new Map();
+    const itemToMegas = new Map();
     for (const [id, sp] of Object.entries(dex)) {
-      if (sp && sp.reqItem) itemToMega.set(normId(sp.reqItem), id);
+      if (sp && sp.reqItem) {
+        const key = normId(sp.reqItem);
+        if (!itemToMegas.has(key)) itemToMegas.set(key, []);
+        itemToMegas.get(key).push(sp);
+      }
     }
+    const resolveMegaIdForBase = (baseId, itemId) => {
+      const cands = itemToMegas.get(itemId);
+      if (!cands || !cands.length) return null;
+      if (cands.length === 1) return cands[0].id;
+      const baseSp = dex[baseId];
+      const baseForme = normId((baseSp && baseSp.forme) || '');
+      if (baseForme) {
+        const exact = cands.find(c => normId(c.forme || '').startsWith(baseForme));
+        if (exact) return exact.id;
+      } else {
+        const plain = cands.find(c => normId(c.forme || '') === 'mega' || normId(c.forme || '').startsWith('curly'));
+        if (plain) return plain.id;
+      }
+      const sameBase = cands.find(c => normId(c.base || '') === baseId || normId(c.id).startsWith(baseId));
+      return (sameBase || cands[0]).id;
+    };
     const season = (Array.isArray(raw.battleDataFolders) && raw.battleDataFolders[0]) || 'Current';
     const parseFormat = (fmtKey) => {
       const rows = [];
@@ -1287,7 +1308,7 @@
         const topItemName = (obj.top && obj.top.held_item && obj.top.held_item.name) || '';
         const topItemPct = Number((obj.top && obj.top.held_item && obj.top.held_item.percentage_value) || 0);
         const topItemId = normId(topItemName);
-        const megaId = (topItemPct >= 45 && itemToMega.has(topItemId)) ? itemToMega.get(topItemId) : null;
+        const megaId = (topItemPct >= 45 && itemToMegas.has(topItemId)) ? resolveMegaIdForBase(baseId, topItemId) : null;
         const resolvedId = (megaId && dex[megaId]) ? megaId : (dex[baseId] ? baseId : '');
         if (resolvedId && !baseToSpecies[baseId]) {
           baseToSpecies[baseId] = resolvedId;
@@ -1305,7 +1326,7 @@
         const topItemName = (obj.top && obj.top.held_item && obj.top.held_item.name) || '';
         const topItemPct = Number((obj.top && obj.top.held_item && obj.top.held_item.percentage_value) || 0);
         const topItemId = normId(topItemName);
-        const megaId = (topItemPct >= 45 && itemToMega.has(topItemId)) ? itemToMega.get(topItemId) : null;
+        const megaId = (topItemPct >= 45 && itemToMegas.has(topItemId)) ? resolveMegaIdForBase(baseId, topItemId) : null;
         const speciesId = (megaId && dex[megaId]) ? megaId : (dex[baseId] ? baseId : null);
         if (!speciesId || !dex[speciesId]) continue;
 
@@ -1358,11 +1379,10 @@
         const topPartners = [];
         for (const mt of rawMates) {
           const baseMt = normId(mt);
-          if (!baseMt) continue;
-          const resolvedMt = (baseToSpecies[baseMt] && dex[baseToSpecies[baseMt]])
-            ? baseToSpecies[baseMt]
-            : (dex[baseMt] ? baseMt : '');
-          if (resolvedMt && !topPartners.includes(resolvedMt)) {
+          if (!baseMt || !dex[baseMt]) continue;
+          // Keep teammate species as reported by name (do not infer Mega form from teammate's top held item)
+          const resolvedMt = getCanonicalMateKey(dex[baseMt], dex);
+          if (resolvedMt && dex[resolvedMt] && !topPartners.includes(resolvedMt)) {
             topPartners.push(resolvedMt);
             if (topPartners.length >= LIVE_RANKED_PARTNER_LIMIT) break;
           }
@@ -3207,7 +3227,7 @@
       ? rankedProfile.rank
       : null;
     const rankedUrl = (rankedProfile && rankedProfile.url) || '';
-    const rankedPartnerMatches = (opts._entryRankedPartnerMap && opts._entryRankedPartnerMap.get(spEntry.id)) || [];
+    const rankedPartnerMatches = (opts._entryRankedPartnerMap && (opts._entryRankedPartnerMap.get(spEntry.id) || opts._entryRankedPartnerMap.get(spBaseId))) || [];
 
     const sim = opts.simStats || getCachedSimMetaStats();
     const simActive = isSimStatsActiveForMode(battleMode, sim);
@@ -3345,9 +3365,10 @@
         seenEntry.add(eid);
         const mates = getRankedPartnersForSpecies(eid, battleMode, LIVE_RANKED_PARTNER_LIMIT);
         for (const p of mates) {
-          if (!p || !p.speciesId) continue;
-          if (!entryRankedPartnerMap.has(p.speciesId)) entryRankedPartnerMap.set(p.speciesId, []);
-          entryRankedPartnerMap.get(p.speciesId).push({
+          const key = (p && (p.baseId || p.speciesId)) ? normId(p.baseId || p.speciesId) : '';
+          if (!key) continue;
+          if (!entryRankedPartnerMap.has(key)) entryRankedPartnerMap.set(key, []);
+          entryRankedPartnerMap.get(key).push({
             entrySpeciesId: eid,
             speciesEntry: dex[eid],
             rank: p.rank
@@ -4186,16 +4207,20 @@
     }
     if (targetGrounded && hasGrassy && (mid === 'earthquake' || mid === 'bulldoze')) extra *= 0.5;
     if (targetGrounded && hasMisty && mtype === 'Dragon') extra *= 0.5;
-    if (tAb === 'multiscale' || tAb === 'shadowshield') extra *= 0.5;
+    const isKnockOffRemove = Boolean(mid === 'knockoff' && targetDef.hasRemovableItem);
+    const hasTargetFirstHalve = tAb === 'multiscale' || tAb === 'shadowshield';
+    const extraHit1 = hasTargetFirstHalve ? (extra * 0.5) : extra;
+    const extraHit2 = isKnockOffRemove ? (extra / 1.5) : extra;
 
     const atkVal = isFoulPlay
       ? (targetDef.atk || 100)
       : (usesDef ? (realStats.def || 80) : (cat === 'Physical' ? (realStats.atk || 80) : (realStats.spa || 80)));
     let defVal = cat === 'Physical' ? targetDef.def : targetDef.spd;
     const tItem = normId(targetDef.item || targetDef.topItemId || '');
-    if (targetDef.item === 'assaultvest' && cat === 'Special') defVal = Math.floor(defVal * 1.5);
-    else if (targetDef.item === 'eviolite') defVal = Math.floor(defVal * 1.5);
-    if (tEffAb === 'marvelscale' && ORB_STATUS_ITEMS.has(tItem) && cat === 'Physical') defVal = Math.floor(defVal * 1.5);
+    const allowTItem = Boolean(targetDef.item || (tItem && (!targetDef.topItemPct || targetDef.topItemPct >= 20)));
+    if (allowTItem && tItem === 'assaultvest' && cat === 'Special') defVal = Math.floor(defVal * 1.5);
+    else if (allowTItem && tItem === 'eviolite') defVal = Math.floor(defVal * 1.5);
+    if (tEffAb === 'marvelscale' && allowTItem && ORB_STATUS_ITEMS.has(tItem) && cat === 'Physical') defVal = Math.floor(defVal * 1.5);
     if (hasSand && cat === 'Special' && (targetDef.types || []).includes('Rock')) defVal = Math.floor(defVal * 1.5);
     if (hasSnow && cat === 'Physical' && (targetDef.types || []).includes('Ice')) defVal = Math.floor(defVal * 1.5);
     if (tAb === 'furcoat' && cat === 'Physical') defVal *= 2;
@@ -4212,11 +4237,31 @@
     let defStage = Number(opts.defStageBonus != null ? opts.defStageBonus : (targetDef.defStage || (targetIsCommander ? 2 : 0)));
     if (ignoreDefStages) defStage = 0;
 
-    const tgtBerryType = (targetDef.item && SP_ADV_RESIST_BERRIES[targetDef.item]) ? SP_ADV_RESIST_BERRIES[targetDef.item] : '';
+    let hit2AtkStage = atkStage;
+    if (tEffAb !== 'unaware' && ab !== 'contrary' && it !== 'whiteherb') {
+      if (mid === 'dracometeor' || mid === 'leafstorm' || mid === 'overheat' || mid === 'fleurcannon' || mid === 'psychoboost') {
+        hit2AtkStage = Math.max(-6, atkStage - 2);
+      } else if (mid === 'makeitrain' || mid === 'superpower') {
+        hit2AtkStage = Math.max(-6, atkStage - 1);
+      }
+    }
+
+    const tgtBerryType = (allowTItem && tItem && SP_ADV_RESIST_BERRIES[tItem]) ? SP_ADV_RESIST_BERRIES[tItem] : '';
     const tgtBerryHalve = Boolean(tgtBerryType && tgtBerryType === mtype && mult >= 2);
     const tgtHp = Math.max(1, targetDef.hp || 100);
-    const rolls = spAdvExact16Rolls(atkVal, defVal, bp, isSpread, stab, mult, extra, tgtBerryHalve, atkStage, defStage, isCrit);
+    const rolls = spAdvExact16Rolls(atkVal, defVal, bp, isSpread, stab, mult, extraHit1, tgtBerryHalve, atkStage, defStage, isCrit);
+    const rollsHit2 = (tgtBerryHalve || hasTargetFirstHalve || isKnockOffRemove || hit2AtkStage !== atkStage)
+      ? spAdvExact16Rolls(atkVal, defVal, bp, isSpread, stab, mult, extraHit2, false, hit2AtkStage, defStage, isCrit)
+      : rolls;
     const ohkoRolls = rolls.filter(d => d >= tgtHp).length;
+    const canOhko = ohkoRolls >= 8;
+    const guaranteedOhko = ohkoRolls === 16;
+    let tgtEff2HitHp = tgtHp;
+    if (!isKnockOffRemove && allowTItem && tItem === 'sitrusberry') tgtEff2HitHp = tgtHp + Math.floor(tgtHp / 4);
+    else if (!isKnockOffRemove && allowTItem && tItem === 'leftovers') tgtEff2HitHp = tgtHp + Math.floor(tgtHp / 16);
+    const is2Hko = canOhko || ((rolls[7] + rollsHit2[8]) >= tgtEff2HitHp);
+    const guaranteed2Hko = guaranteedOhko || ((rolls[0] + rollsHit2[0]) >= tgtEff2HitHp);
+    const hitsToKo = canOhko ? 1 : (is2Hko ? 2 : 3);
     const isPrio = isMetaPressurePriorityMove(mv, ab, { activeTerrains: terrains, activeWeathers: weathers });
     return {
       mv,
@@ -4230,7 +4275,11 @@
       minPct: Math.round((rolls[0] / tgtHp) * 1000) / 10,
       maxPct: Math.round((rolls[15] / tgtHp) * 1000) / 10,
       ohkoRolls,
-      canOhko: ohkoRolls >= 8
+      canOhko,
+      guaranteedOhko,
+      is2Hko,
+      guaranteed2Hko,
+      hitsToKo
     };
   }
 
@@ -4391,6 +4440,7 @@
     return {
       worstOverall,
       worstSe,
+      any2HkoByTarget: Boolean(worstOverall && worstOverall.is2Hko),
       se2HkoByTarget: Boolean(worstSe && worstSe.is2Hko),
       seOhkoByTarget: Boolean(worstSe && worstSe.isOhko),
       survivesClean: !worstOverall || worstOverall.ohkoRolls === 0,
@@ -4450,18 +4500,44 @@
             }, battleMode, movesMap);
         const abIds = (sp.ab || []).map(a => normId(a));
         const blocksIntimidate = abIds.length > 0 && abIds.every(a => THREAT_INTIMIDATE_IMMUNE_ABS.has(a));
+        const baseThreatSpe = r.threatSpe || calcThreatLv50Speed((sp.bs && sp.bs.spe) || 50, r.speTier || 'max+');
+        const isCommanderThreat = battleMode === 'doubles' && sp.id === 'dondozo';
+        const commanderTargetDef = (isCommanderThreat && targetDef)
+          ? { ...targetDef, defStage: 2, isCommanderTarget: true }
+          : null;
+        const commanderThreatKit = isCommanderThreat
+          ? ((r.commanderScenario && r.commanderScenario.partyDamage && Array.isArray(r.commanderScenario.partyDamage.kitMoves) && r.commanderScenario.partyDamage.kitMoves.length)
+              ? r.commanderScenario.partyDamage.kitMoves
+              : buildThreatAttackKit(sp, {
+                  speTier: r.speTier || 'max+',
+                  simTopMoves: r.simTopMoves || [],
+                  simTopItems: r.simTopItems || [],
+                  fromRanked: Boolean(r.fromRanked),
+                  rankedTopSp: r.rankedTopSp || null,
+                  rankedTopNature: r.rankedTopNature || '',
+                  rankedTopItemPct: r.rankedTopItemPct || 0,
+                  rankedTopAbId: targetAbId
+                }, battleMode, movesMap, { commanderStage: 2 }))
+          : null;
+        const commanderThreatSpe = isCommanderThreat
+          ? ((r.commanderScenario && r.commanderScenario.threatSpe) || (baseThreatSpe * 2))
+          : null;
         return {
           speciesId: r.speciesId || sp.id,
           speciesEntry: sp,
           types: sp.types || ['Normal'],
           atkTypes: (Array.isArray(r.atkTypes) && r.atkTypes.length) ? r.atkTypes : (sp.types || ['Normal']),
-          threatSpe: r.threatSpe || calcThreatLv50Speed((sp.bs && sp.bs.spe) || 50, r.speTier || 'max+'),
+          threatSpe: baseThreatSpe,
           speTier: r.speTier || 'max+',
           targetAbId,
           topItemId,
           blocksIntimidate,
           targetDef,
           threatKit,
+          isCommanderThreat,
+          commanderTargetDef,
+          commanderThreatKit,
+          commanderThreatSpe,
           battleMode,
           fromRanked: Boolean(r.fromRanked),
           rankedRank: r.rankedRank || null,
@@ -4510,18 +4586,40 @@
       }, battleMode, movesMap);
       const abIds = (sp.ab || []).map(a => normId(a));
       const blocksIntimidate = abIds.length > 0 && abIds.every(a => THREAT_INTIMIDATE_IMMUNE_ABS.has(a));
+      const baseThreatSpe = calcThreatLv50Speed((sp.bs && sp.bs.spe) || 50, speTier);
+      const isCommanderThreat = battleMode === 'doubles' && sp.id === 'dondozo';
+      const commanderTargetDef = (isCommanderThreat && targetDef)
+        ? { ...targetDef, defStage: 2, isCommanderTarget: true }
+        : null;
+      const commanderThreatKit = isCommanderThreat
+        ? buildThreatAttackKit(sp, {
+            speTier,
+            simTopMoves,
+            simTopItems,
+            fromRanked: Boolean(cfg.fromRanked),
+            rankedTopSp: cfg.rankedTopSp || null,
+            rankedTopNature: cfg.rankedTopNature || '',
+            rankedTopItemPct: cfg.rankedTopItemPct || 0,
+            rankedTopAbId: targetAbId
+          }, battleMode, movesMap, { commanderStage: 2 })
+        : null;
+      const commanderThreatSpe = isCommanderThreat ? (baseThreatSpe * 2) : null;
       out.push({
         speciesId: sp.id,
         speciesEntry: sp,
         types: sp.types || ['Normal'],
         atkTypes,
-        threatSpe: calcThreatLv50Speed((sp.bs && sp.bs.spe) || 50, speTier),
+        threatSpe: baseThreatSpe,
         speTier,
         targetAbId,
         topItemId,
         blocksIntimidate,
         targetDef,
         threatKit,
+        isCommanderThreat,
+        commanderTargetDef,
+        commanderThreatKit,
+        commanderThreatSpe,
         battleMode,
         fromRanked: Boolean(cfg.fromRanked),
         rankedRank: cfg.rankedRank || null,
@@ -4678,9 +4776,17 @@
       if (!t || !t.speciesEntry || t.speciesId === spEntry.id) continue;
       const targetAbId = t.targetAbId || resolveTargetEffectiveAbility(t.speciesEntry, '');
       const targetItemId = normId(t.topItemId || '');
-      const matchupField = resolveMatchupField(ab, candEffSpe, targetAbId, t.threatSpe || 0, teamContext);
+      const useCommanderTarget = Boolean(t.isCommanderThreat && ab !== 'neutralizinggas');
+      const effThreatSpe = useCommanderTarget ? (t.commanderThreatSpe || ((t.threatSpe || 0) * 2)) : (t.threatSpe || 0);
+      const matchupField = resolveMatchupField(ab, candEffSpe, targetAbId, effThreatSpe, teamContext);
       const matchupCtx = { activeWeathers: matchupField.effectiveWeathers, activeTerrains: matchupField.effectiveTerrains };
-      const targetDef = t.targetDef || buildThreatDefenseProfile(t.speciesEntry, { rankedTopAbId: targetAbId, topItemId: targetItemId });
+      const baseTargetDef = t.targetDef || buildThreatDefenseProfile(t.speciesEntry, { rankedTopAbId: targetAbId, topItemId: targetItemId });
+      const targetDef = useCommanderTarget
+        ? (t.commanderTargetDef || (baseTargetDef ? { ...baseTargetDef, defStage: 2, isCommanderTarget: true } : null))
+        : baseTargetDef;
+      const effThreatKit = useCommanderTarget
+        ? (Array.isArray(t.commanderThreatKit) && t.commanderThreatKit.length ? t.commanderThreatKit : t.threatKit)
+        : t.threatKit;
 
       let best = null;
       for (const mv of moveList) {
@@ -4705,18 +4811,25 @@
         }
         const resType = resolveMoveEffectiveType(mv, ab, matchupCtx);
         const isStab = spTypes.includes(resType);
-        const dmgEval = targetDef ? evalAttackerMoveDamageVsTarget(attackerInfo, mv, targetDef, matchupField, battleMode) : null;
+        const dmgEval = targetDef
+          ? evalAttackerMoveDamageVsTarget(attackerInfo, mv, targetDef, matchupField, battleMode, { targetIsCommander: useCommanderTarget })
+          : null;
         if (targetDef && !dmgEval) continue;
         const canOhko = dmgEval ? Boolean(dmgEval.canOhko) : false;
+        const is2Hko = dmgEval ? Boolean(dmgEval.is2Hko) : true;
+        const guaranteed2Hko = dmgEval ? Boolean(dmgEval.guaranteed2Hko) : true;
+        const hitsToKo = dmgEval ? (dmgEval.hitsToKo || 2) : 2;
         const ohkoRolls = dmgEval ? (dmgEval.ohkoRolls || 0) : 0;
         const maxPct = dmgEval ? (dmgEval.maxPct || 0) : 0;
-        const prioOhkoBonus = (canOhko && isPrio && !(candEffSpe > (t.threatSpe || 0))) ? 50000 : 0;
-        const powerRank = (canOhko ? 100000 : 0) + prioOhkoBonus + (ohkoRolls * 2000) + (maxPct * 10) + (mult * bpInfo.effBp * (isStab ? 1.5 : 1.0) * (offBase / 100));
+        const prioOhkoBonus = (canOhko && isPrio && !(candEffSpe > effThreatSpe)) ? 50000 : 0;
+        const powerRank = (canOhko ? 100000 : (is2Hko ? 35000 : 0)) + (guaranteed2Hko ? 8000 : 0) + prioOhkoBonus + (ohkoRolls * 2000) + (maxPct * 10) + (mult * bpInfo.effBp * (isStab ? 1.5 : 1.0) * (offBase / 100));
         if (!best || powerRank > best.powerRank) {
-          best = { mv, mult, isStab, isPrio, offBase, powerRank, canOhko, ohkoRolls, maxPct };
+          best = { mv, mult, isStab, isPrio, offBase, powerRank, canOhko, is2Hko, guaranteed2Hko, hitsToKo, ohkoRolls, maxPct };
         }
       }
       if (!best) continue;
+      // Exclude weak SE moves that require 3+ hits to KO
+      if (!best.is2Hko) continue;
 
       const tPrimary = new Set(t.types || ['Normal']);
       let maxThreatMult = 0;
@@ -4734,34 +4847,47 @@
         blocksIntimidate: Boolean(t.blocksIntimidate)
       };
       const seedBoost = getActiveSeedBoost(candItemId, new Set(matchupField.effectiveTerrains));
-      const defEval = (Array.isArray(t.threatKit) && t.threatKit.length)
-        ? evalThreatKitVsDefender(attackerInfo, t.threatKit, targetMeta, matchupField, {
+      const defEval = (Array.isArray(effThreatKit) && effThreatKit.length)
+        ? evalThreatKitVsDefender(attackerInfo, effThreatKit, targetMeta, matchupField, {
             useIntim: ab === 'intimidate' && !targetMeta.blocksIntimidate,
             seedBoost,
             isDoubles: battleMode === 'doubles'
           })
         : null;
 
-      // Exclude when super-effective move cannot OHKO and target's ranked SE move 2HKOs (or OHKOs) the candidate
-      if (defEval && !best.canOhko && defEval.se2HkoByTarget) continue;
-
       const survivesClean = defEval ? defEval.survivesClean : (maxThreatMult <= 1);
       const effOhkoRolls = defEval ? defEval.effOhkoRolls : 0;
       const effMaxPct = defEval ? defEval.effMaxPct : 0;
-      const isSafeCheck = maxThreatMult <= 1 && primaryResists >= 1 && survivesClean;
-      const isNeutralBulk = maxThreatMult <= 1 && survivesClean;
-      const outspeeds = candEffSpe > (t.threatSpe || 0) || best.isPrio;
+      const any2HkoByTarget = defEval ? Boolean(defEval.any2HkoByTarget) : false;
+      const se2HkoByTarget = defEval ? Boolean(defEval.se2HkoByTarget) : false;
+      const isFocusSash = candItemId === 'focussash';
+      const isSafeCheck = maxThreatMult <= 1 && primaryResists >= 1 && survivesClean && !any2HkoByTarget;
+      const isNeutralBulk = maxThreatMult <= 1 && survivesClean && !any2HkoByTarget;
+      const outspeeds = candEffSpe > effThreatSpe || best.isPrio;
 
       let reason = '';
-      if (defEval && defEval.se2HkoByTarget) {
-        if (outspeeds) reason = 'outspeedSe';
-        else if (survivesClean) reason = 'bulkySe';
-      } else if (isSafeCheck) {
-        reason = 'checkSe';
-      } else if (isNeutralBulk || (survivesClean && effMaxPct < 85)) {
-        reason = 'bulkySe';
-      } else if (outspeeds && (maxThreatMult <= 1 || best.canOhko || effOhkoRolls === 0)) {
-        reason = 'outspeedSe';
+      if (best.canOhko) {
+        if (se2HkoByTarget || effOhkoRolls > 0) {
+          if (outspeeds) reason = 'outspeedSe';
+          else if (survivesClean) reason = 'bulkySe';
+        } else if (isSafeCheck) {
+          reason = 'checkSe';
+        } else if (survivesClean && (maxThreatMult <= 1 || effMaxPct < 85)) {
+          reason = 'bulkySe';
+        } else if (outspeeds) {
+          reason = 'outspeedSe';
+        }
+      } else {
+        // Requires 2 hits (cannot OHKO): must survive target's hit cleanly and win the 2-hit exchange
+        if (effOhkoRolls > 0) {
+          // Cannot be strong when target threatens an OHKO and we still need 2 hits
+        } else if (any2HkoByTarget || se2HkoByTarget) {
+          if (outspeeds && best.guaranteed2Hko && survivesClean) reason = 'outspeedSe';
+        } else if (isSafeCheck) {
+          reason = 'checkSe';
+        } else if (isNeutralBulk || (survivesClean && effMaxPct < 55)) {
+          reason = 'bulkySe';
+        }
       }
       if (!reason) continue;
 
@@ -4773,6 +4899,8 @@
         mult: best.mult,
         move: best.mv,
         isStab: best.isStab,
+        canOhko: best.canOhko,
+        hitsToKo: best.hitsToKo,
         reason,
         fillsGap: Boolean(t.isUnpressured)
       });
@@ -5526,19 +5654,26 @@
           ? resolveSimItemsList(simStat.topItems.slice(0, 4), itemsMap).map((im, idx) => ({ ...im, rank: idx + 1 }))
           : (simPreset ? resolveSimItemsList((simPreset.topItems || []).slice(0, 4), itemsMap).map((im, idx) => ({ ...im, rank: idx + 1 })) : []));
       const simTopPartners = (Array.isArray(rankedPartnersRaw) && rankedPartnersRaw.length)
-        ? rankedPartnersRaw.slice(0, LIVE_RANKED_PARTNER_LIMIT)
-            .map((pid, pIdx) => {
-              const nid = normId(pid);
-              return {
-                rank: pIdx + 1,
+        ? (() => {
+            const seenP = new Set();
+            const outP = [];
+            for (const pid of rankedPartnersRaw) {
+              const rawNid = normId(pid);
+              const nid = (rawNid && dex[rawNid]) ? getCanonicalMateKey(dex[rawNid], dex) : rawNid;
+              if (!nid || !dex[nid] || seenP.has(nid)) continue;
+              seenP.add(nid);
+              outP.push({
+                rank: outP.length + 1,
                 speciesId: nid,
-                speciesEntry: dex[nid] || null,
+                speciesEntry: dex[nid],
                 games: 0,
                 winratePct: 0,
                 fromRanked: true
-              };
-            })
-            .filter(p => p.speciesEntry)
+              });
+              if (outP.length >= LIVE_RANKED_PARTNER_LIMIT) break;
+            }
+            return outP;
+          })()
         : (isFromRanked || (metaSource !== 'sim' && rankedActive)
           ? getRankedPartnersForSpecies(sp.id, battleMode, LIVE_RANKED_PARTNER_LIMIT)
           : ((simStat && Array.isArray(simStat.topPartners))
@@ -5571,26 +5706,8 @@
         movesMap
       );
 
-      // If all type-chart safeCheckIns actually get >=50% OHKO'd in Lv.50 16-roll damage, surface in hard threats!
-      const dmgBySlot = new Map(((partyDamage && partyDamage.slotResults) || []).map(x => [x.slotIndex, x]));
-      let adjVerdict = evalRes.verdict;
-      let adjVerdictDetail = evalRes.verdictDetail;
-      if (partyDamage && adjVerdict === 'favorable' && evalRes.safeCheckIns.length > 0) {
-        const allChecksBroken = evalRes.safeCheckIns.every(c => {
-          const sr = dmgBySlot.get(c.slot.slotIndex);
-          if (!sr || !sr.worstRaw) return false;
-          const effOhko = (sr.isSelfIntimidate && sr.worstIntim) ? sr.worstIntim.ohkoRolls : sr.worstRaw.ohkoRolls;
-          return effOhko >= 8;
-        });
-        if (allChecksBroken) {
-          adjVerdict = (evalRes.outspeedSlots.length > 0 && evalRes.seHits.length > 0) ? 'even' : 'vulnerable';
-          adjVerdictDetail = 'ohkoBreaksCheck';
-        }
-      }
-
-      // Evaluate which active party slots can actively pressure ("강하게 나갈 수 있다") this meta threat
-      const safeCheckSlotSet = new Set(evalRes.safeCheckIns.map(c => c.slot.slotIndex));
-      const outspeedSlotSet = new Set(evalRes.outspeedSlots.map(o => o.slotIndex));
+      // Build target defense profile & (for Doubles Dondozo) Commander (+2 / 2x Spe / 1.0x foe-only spread) scenario first
+      const partyHasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
       const targetDef = buildThreatDefenseProfile(sp, {
         rankedTopSp: resolvedTopSp,
         rankedTopNature: resolvedTopNature,
@@ -5598,130 +5715,24 @@
         rankedTopItemPct: resolvedTopItemPct,
         rankedTopAbId: resolvedEffAbId
       });
-      const strongSlots = [];
-      for (const h of evalRes.seHits) {
-        const s = h.slot;
-        if (!s || !s.moves || !s.moves.length) continue;
-        const incMod = s.includeModifiers !== false;
-        const ab = incMod ? normId(s.shownAbilId) : '';
-        const slotEffSpe = s.itemId === 'choicescarf' ? Math.floor((s.realStats.spe || 0) * 1.5) : (s.realStats.spe || 0);
-        const matchupField = resolveMatchupField(ab, slotEffSpe, resolvedEffAbId, evalRes.threatSpe || 0, teamContext);
-        const matchupCtx = { activeWeathers: matchupField.effectiveWeathers, activeTerrains: matchupField.effectiveTerrains };
-        const attackerInfo = {
-          spEntry: s.activeSp,
-          abId: ab,
-          itemId: s.itemId || '',
-          realStats: s.realStats || {},
-          includeModifiers: incMod
-        };
 
-        // Pick the strongest usable, unblocked SE move from this slot against targetDef
-        let bestMove = null;
-        for (const candMv of s.moves) {
-          if (!candMv || candMv.cat === 'Status') continue;
-          const cmid = normId(candMv.id || candMv.name);
-          if (!cmid || META_PRESSURE_CHIP_SKIP.has(cmid) || isUnreliableAttackMove(cmid, ab)) continue;
-          if (isMoveBlockedByTargetInMatchup(candMv, ab, sp, resolvedEffAbId, resolvedTopItemId, matchupField, matchupCtx)) continue;
-          const m = getMoveEffectiveness(candMv, sp.types || ['Normal'], s.shownAbilId, matchupCtx, incMod);
-          if (m < 2) continue;
-          const bpInfo = calcMetaPressureMoveBp(candMv, ab, matchupCtx);
-          const isPrio = isMetaPressurePriorityMove(candMv, ab, matchupCtx);
-          const minBp = (m >= 4 || isPrio) ? 40 : 55;
-          if ((bpInfo.effBp || 0) < minBp) continue;
-
-          const isFoulPlay = cmid === 'foulplay';
-          const isBodyPress = cmid === 'bodypress';
-          const effOffStat = isFoulPlay
-            ? Math.max(115, ((sp.bs && sp.bs.atk) || 80) + 40)
-            : (isBodyPress
-              ? (s.realStats.def || 0)
-              : (candMv.cat === 'Physical'
-                ? (s.realStats.atk || 0) * ((ab === 'hugepower' || ab === 'purepower') ? 2 : 1)
-                : (s.realStats.spa || 0)));
-          if (isBodyPress && effOffStat < 110) continue;
-          if (!isBodyPress && effOffStat < (m >= 4 ? 85 : 100)) continue;
-
-          const dmgEval = targetDef ? evalAttackerMoveDamageVsTarget(attackerInfo, candMv, targetDef, matchupField, battleMode) : null;
-          if (targetDef && !dmgEval) continue;
-          const canOhko = dmgEval ? Boolean(dmgEval.canOhko) : false;
-          const ohkoRolls = dmgEval ? (dmgEval.ohkoRolls || 0) : 0;
-          const maxPct = dmgEval ? (dmgEval.maxPct || 0) : 0;
-          const effType = resolveMoveEffectiveType(candMv, s.shownAbilId, matchupCtx, incMod);
-          const isStab = ((s.activeSp && s.activeSp.types) || []).includes(effType);
-          const prioOhkoBonus = (canOhko && isPrio && !outspeedSlotSet.has(s.slotIndex)) ? 50000 : 0;
-          const score = (canOhko ? 100000 : 0) + prioOhkoBonus + (ohkoRolls * 2000) + (maxPct * 10) + (m * bpInfo.effBp * (isStab ? 1.5 : 1.0));
-          if (!bestMove || score > bestMove.score) {
-            bestMove = { mv: candMv, mult: m, isStab, isPrio, effOffStat, canOhko, ohkoRolls, maxPct, score };
-          }
+      const pickEffectiveSlotDmg = (sr, useSe = false) => {
+        if (!sr) return null;
+        if (useSe) {
+          if (sr.isSelfIntimidate && sr.seedBoost && sr.worstSeSeedIntim) return sr.worstSeSeedIntim;
+          if (sr.isSelfIntimidate && sr.worstSeIntim) return sr.worstSeIntim;
+          if (sr.seedBoost && sr.worstSeSeed) return sr.worstSeSeed;
+          return sr.worstSeRaw || null;
         }
-        if (!bestMove) continue;
-
-        const sr = dmgBySlot.get(s.slotIndex) || null;
-        const effWorst = sr
-          ? ((sr.isSelfIntimidate && sr.seedBoost && sr.worstSeedIntim)
-            ? sr.worstSeedIntim
-            : ((sr.isSelfIntimidate && sr.worstIntim)
-              ? sr.worstIntim
-              : ((sr.seedBoost && sr.worstSeed) ? sr.worstSeed : sr.worstRaw)))
-          : null;
-        const effWorstSe = sr
-          ? ((sr.isSelfIntimidate && sr.seedBoost && sr.worstSeSeedIntim)
-            ? sr.worstSeSeedIntim
-            : ((sr.isSelfIntimidate && sr.worstSeIntim)
-              ? sr.worstSeIntim
-              : ((sr.seedBoost && sr.worstSeSeed) ? sr.worstSeSeed : sr.worstSeRaw)))
-          : null;
-        const se2HkoByTarget = Boolean(effWorstSe && effWorstSe.is2Hko);
-
-        // Exclude if our SE move cannot OHKO AND target's ranked SE move KOs us within 2 hits
-        if (!bestMove.canOhko && se2HkoByTarget) continue;
-
-        const effOhkoRolls = effWorst ? (effWorst.ohkoRolls || 0) : 0;
-        const effMaxPct = effWorst ? (effWorst.maxPct || 0) : 0;
-        const survivesClean = effOhkoRolls === 0;
-        const isSafeCheck = safeCheckSlotSet.has(s.slotIndex) && survivesClean;
-        const outspeeds = outspeedSlotSet.has(s.slotIndex) || Boolean(bestMove.isPrio);
-
-        let reason = '';
-        if (se2HkoByTarget) {
-          if (outspeeds) reason = 'outspeedSe';
-          else if (survivesClean) reason = 'bulkySe';
-        } else if (isSafeCheck) {
-          reason = 'checkSe';
-        } else if (survivesClean && (!h.isMutualWeak || effMaxPct < 85)) {
-          reason = 'bulkySe';
-        } else if (outspeeds && (!h.isMutualWeak || bestMove.canOhko || effOhkoRolls === 0)) {
-          reason = 'outspeedSe';
-        }
-        if (!reason) continue;
-
-        strongSlots.push({
-          slot: s,
-          slotIndex: s.slotIndex,
-          speciesEntry: s.activeSp,
-          mult: bestMove.mult,
-          move: bestMove.mv,
-          isStab: Boolean(bestMove.isStab),
-          isPriority: Boolean(bestMove.isPrio),
-          canOhko: bestMove.canOhko,
-          outspeeds,
-          survivesClean,
-          effMaxPct,
-          reason
-        });
-      }
-      const reasonRank = { checkSe: 0, bulkySe: 1, outspeedSe: 2 };
-      strongSlots.sort((a, b) =>
-        ((reasonRank[a.reason] ?? 9) - (reasonRank[b.reason] ?? 9)) ||
-        (b.mult - a.mult) ||
-        (Number(b.isStab) - Number(a.isStab)) ||
-        (a.effMaxPct - b.effMaxPct)
-      );
+        if (sr.isSelfIntimidate && sr.seedBoost && sr.worstSeedIntim) return sr.worstSeedIntim;
+        if (sr.isSelfIntimidate && sr.worstIntim) return sr.worstIntim;
+        if (sr.seedBoost && sr.worstSeed) return sr.worstSeed;
+        return sr.worstRaw || null;
+      };
 
       let commanderScenario = null;
       if (battleMode === 'doubles' && sp.id === 'dondozo') {
         const cmdThreatSpe = (evalRes.threatSpe || 0) * 2;
-        const partyHasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
         const cmdOutspeedSlots = active.filter(s => getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, s.shownAbilId, { hasNeutralizingGas: partyHasNeutralizingGas }) > cmdThreatSpe);
         const cmdPartyDamage = evalThreatDamageAgainstParty(
           active,
@@ -5778,6 +5789,9 @@
               maxPct: bestHit.maxPct,
               ohkoRolls: bestHit.ohkoRolls,
               canOhko: bestHit.canOhko,
+              is2Hko: Boolean(bestHit.is2Hko),
+              guaranteed2Hko: Boolean(bestHit.guaranteed2Hko),
+              hitsToKo: bestHit.hitsToKo || 3,
               ignoresBoosts: Boolean(ab === 'unaware' || IGNORE_DEF_STAGE_MOVES.has(bestHit.mid) || CRIT_GUARANTEED_MOVES.has(bestHit.mid)),
               spreadSingle: Boolean(isCommanderSingleTargetSpread(bestHit.mid, SP_ADV_SPREAD_MOVES.has(bestHit.mid)))
             });
@@ -5788,8 +5802,258 @@
           threatSpe: cmdThreatSpe,
           outspeedSlots: cmdOutspeedSlots,
           partyDamage: cmdPartyDamage,
+          targetDef: cmdTargetDef,
           bestHits: cmdStrongHits.slice(0, 6)
         };
+      }
+
+      // In Doubles, evaluate Dondozo's matchup & strong answers against Commander (+2 / 2x Spe) unless party has Neutralizing Gas
+      const useCommanderEval = Boolean(commanderScenario && !partyHasNeutralizingGas);
+      const COMMANDER_TECH_MOVES = new Set(['haze', 'clearsmog', 'perishsong', 'gastroacid', 'worryseed', 'entrainment', 'simplebeam']);
+      const partyHasCommanderTech = useCommanderEval && active.some(s =>
+        s.shownAbilId === 'unaware' || (s.moves || []).some(mv => mv && COMMANDER_TECH_MOVES.has(normId(mv.id || mv.name)))
+      );
+
+      const dmgBySlot = new Map(((partyDamage && partyDamage.slotResults) || []).map(x => [x.slotIndex, x]));
+      const cmdDmgBySlot = new Map(((commanderScenario && commanderScenario.partyDamage && commanderScenario.partyDamage.slotResults) || []).map(x => [x.slotIndex, x]));
+      const effDmgBySlot = useCommanderEval ? cmdDmgBySlot : dmgBySlot;
+      const effTargetDef = (useCommanderEval && commanderScenario.targetDef) ? commanderScenario.targetDef : targetDef;
+      const effThreatSpe = useCommanderEval ? commanderScenario.threatSpe : (evalRes.threatSpe || 0);
+      const effOutspeedList = useCommanderEval ? (commanderScenario.outspeedSlots || []) : evalRes.outspeedSlots;
+
+      const safeCheckSlotSet = new Set(evalRes.safeCheckIns.map(c => c.slot.slotIndex));
+      const outspeedSlotSet = new Set(effOutspeedList.map(o => o.slotIndex));
+
+      // Evaluate which active party slots can actively pressure ("강하게 나갈 수 있다") this meta threat
+      const strongSlots = [];
+      for (const h of evalRes.seHits) {
+        const s = h.slot;
+        if (!s || !s.moves || !s.moves.length) continue;
+        const incMod = s.includeModifiers !== false;
+        const ab = incMod ? normId(s.shownAbilId) : '';
+        const slotEffSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, ab, { hasNeutralizingGas: partyHasNeutralizingGas });
+        const matchupField = resolveMatchupField(ab, slotEffSpe, resolvedEffAbId, effThreatSpe, teamContext);
+        const matchupCtx = { activeWeathers: matchupField.effectiveWeathers, activeTerrains: matchupField.effectiveTerrains };
+        const attackerInfo = {
+          spEntry: s.activeSp,
+          abId: ab,
+          itemId: s.itemId || '',
+          realStats: s.realStats || {},
+          includeModifiers: incMod
+        };
+
+        // Pick the strongest usable, unblocked SE move from this slot against effTargetDef
+        let bestMove = null;
+        for (const candMv of s.moves) {
+          if (!candMv || candMv.cat === 'Status') continue;
+          const cmid = normId(candMv.id || candMv.name);
+          if (!cmid || META_PRESSURE_CHIP_SKIP.has(cmid) || isUnreliableAttackMove(cmid, ab)) continue;
+          if (isMoveBlockedByTargetInMatchup(candMv, ab, sp, resolvedEffAbId, resolvedTopItemId, matchupField, matchupCtx)) continue;
+          const m = getMoveEffectiveness(candMv, sp.types || ['Normal'], s.shownAbilId, matchupCtx, incMod);
+          if (m < 2) continue;
+          const bpInfo = calcMetaPressureMoveBp(candMv, ab, matchupCtx);
+          const isPrio = isMetaPressurePriorityMove(candMv, ab, matchupCtx);
+          const minBp = (m >= 4 || isPrio) ? 40 : 55;
+          if ((bpInfo.effBp || 0) < minBp) continue;
+
+          const isFoulPlay = cmid === 'foulplay';
+          const isBodyPress = cmid === 'bodypress';
+          const effOffStat = isFoulPlay
+            ? Math.max(115, ((sp.bs && sp.bs.atk) || 80) + 40)
+            : (isBodyPress
+              ? (s.realStats.def || 0)
+              : (candMv.cat === 'Physical'
+                ? (s.realStats.atk || 0) * ((ab === 'hugepower' || ab === 'purepower') ? 2 : 1)
+                : (s.realStats.spa || 0)));
+          if (isBodyPress && effOffStat < 110) continue;
+          if (!isBodyPress && effOffStat < (m >= 4 ? 85 : 100)) continue;
+
+          const dmgEval = effTargetDef
+            ? evalAttackerMoveDamageVsTarget(attackerInfo, candMv, effTargetDef, matchupField, battleMode, { targetIsCommander: useCommanderEval, hasNeutralizingGas: partyHasNeutralizingGas })
+            : null;
+          if (effTargetDef && !dmgEval) continue;
+          const canOhko = dmgEval ? Boolean(dmgEval.canOhko) : false;
+          const is2Hko = dmgEval ? Boolean(dmgEval.is2Hko) : true;
+          const guaranteed2Hko = dmgEval ? Boolean(dmgEval.guaranteed2Hko) : true;
+          const hitsToKo = dmgEval ? (dmgEval.hitsToKo || 2) : 2;
+          const ohkoRolls = dmgEval ? (dmgEval.ohkoRolls || 0) : 0;
+          const minPct = dmgEval ? (dmgEval.minPct || 0) : 0;
+          const maxPct = dmgEval ? (dmgEval.maxPct || 0) : 0;
+          const effType = resolveMoveEffectiveType(candMv, s.shownAbilId, matchupCtx, incMod);
+          const isStab = ((s.activeSp && s.activeSp.types) || []).includes(effType);
+          const prioOhkoBonus = (canOhko && isPrio && !outspeedSlotSet.has(s.slotIndex)) ? 50000 : 0;
+          const score = (canOhko ? 100000 : (is2Hko ? 35000 : 0)) + (guaranteed2Hko ? 8000 : 0) + prioOhkoBonus + (ohkoRolls * 2000) + (maxPct * 10) + (m * bpInfo.effBp * (isStab ? 1.5 : 1.0));
+          if (!bestMove || score > bestMove.score) {
+            bestMove = { mv: candMv, mult: m, isStab, isPrio, effOffStat, canOhko, is2Hko, guaranteed2Hko, hitsToKo, ohkoRolls, minPct, maxPct, score };
+          }
+        }
+        if (!bestMove) continue;
+        // Require at least a 2HKO (exclude weak SE hits taking 3+ hits)
+        if (!bestMove.is2Hko) continue;
+
+        const sr = effDmgBySlot.get(s.slotIndex) || null;
+        const effWorst = pickEffectiveSlotDmg(sr, false);
+        const effWorstSe = pickEffectiveSlotDmg(sr, true);
+        const any2HkoByTarget = Boolean(effWorst && effWorst.is2Hko);
+        const se2HkoByTarget = Boolean(effWorstSe && effWorstSe.is2Hko);
+
+        const effOhkoRolls = effWorst ? (effWorst.ohkoRolls || 0) : 0;
+        const effMaxPct = effWorst ? (effWorst.maxPct || 0) : 0;
+        const survivesClean = effOhkoRolls === 0;
+        const isFocusSash = Boolean(sr && sr.isFocusSash) || s.itemId === 'focussash';
+        const isSafeCheck = safeCheckSlotSet.has(s.slotIndex) && survivesClean && !any2HkoByTarget;
+        const outspeeds = outspeedSlotSet.has(s.slotIndex) || Boolean(bestMove.isPrio);
+
+        let reason = '';
+        if (bestMove.canOhko) {
+          if (se2HkoByTarget || effOhkoRolls > 0) {
+            if (outspeeds) reason = 'outspeedSe';
+            else if (survivesClean) reason = 'bulkySe';
+          } else if (isSafeCheck) {
+            reason = 'checkSe';
+          } else if (survivesClean && (!h.isMutualWeak || effMaxPct < 85)) {
+            reason = 'bulkySe';
+          } else if (outspeeds) {
+            reason = 'outspeedSe';
+          }
+        } else {
+          // Confirmed 2+ hits to KO target: must survive target's hit cleanly and win the 2-hit exchange
+          if (effOhkoRolls > 0) {
+            // Cannot be strong when target threatens an OHKO and we still need 2 hits
+          } else if (any2HkoByTarget || se2HkoByTarget) {
+            if (outspeeds && bestMove.guaranteed2Hko && survivesClean) reason = 'outspeedSe';
+          } else if (isSafeCheck) {
+            reason = 'checkSe';
+          } else if (survivesClean && (!h.isMutualWeak || effMaxPct < 55)) {
+            reason = 'bulkySe';
+          }
+        }
+        if (!reason) continue;
+
+        strongSlots.push({
+          slot: s,
+          slotIndex: s.slotIndex,
+          speciesEntry: s.activeSp,
+          mult: bestMove.mult,
+          move: bestMove.mv,
+          isStab: Boolean(bestMove.isStab),
+          isPriority: Boolean(bestMove.isPrio),
+          canOhko: bestMove.canOhko,
+          is2Hko: bestMove.is2Hko,
+          guaranteed2Hko: bestMove.guaranteed2Hko,
+          hitsToKo: bestMove.hitsToKo,
+          minPct: bestMove.minPct,
+          maxPct: bestMove.maxPct,
+          outspeeds,
+          survivesClean,
+          effMaxPct,
+          reason
+        });
+      }
+      const reasonRank = { checkSe: 0, bulkySe: 1, outspeedSe: 2 };
+      strongSlots.sort((a, b) =>
+        ((reasonRank[a.reason] ?? 9) - (reasonRank[b.reason] ?? 9)) ||
+        (Number(b.canOhko) - Number(a.canOhko)) ||
+        (b.mult - a.mult) ||
+        (Number(b.isStab) - Number(a.isStab)) ||
+        (a.effMaxPct - b.effMaxPct)
+      );
+
+      // Evaluate party-wide best effective hit (including strong neutral STAB) to check if threat reliably takes 2+ hits
+      let hasOhkoAnswer = strongSlots.some(ss => ss.canOhko);
+      let has2HkoAnswer = strongSlots.some(ss => ss.is2Hko);
+      let hasFast2HkoAnswer = strongSlots.some(ss => ss.is2Hko && ss.outspeeds);
+      if (effTargetDef) {
+        for (const s of active) {
+          if (!s || !s.moves || !s.moves.length) continue;
+          const incMod = s.includeModifiers !== false;
+          const ab = incMod ? normId(s.shownAbilId) : '';
+          const slotEffSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, ab, { hasNeutralizingGas: partyHasNeutralizingGas });
+          const matchupField = resolveMatchupField(ab, slotEffSpe, resolvedEffAbId, effThreatSpe, teamContext);
+          const attackerInfo = {
+            spEntry: s.activeSp,
+            abId: ab,
+            itemId: s.itemId || '',
+            realStats: s.realStats || {},
+            includeModifiers: incMod
+          };
+          const sr = effDmgBySlot.get(s.slotIndex) || null;
+          const effWorst = pickEffectiveSlotDmg(sr, false);
+          const effOhkoRolls = effWorst ? (effWorst.ohkoRolls || 0) : 0;
+          const effIs2Hko = Boolean(effWorst && effWorst.is2Hko);
+          const survivesClean = effOhkoRolls === 0;
+          const isFocusSash = Boolean(sr && sr.isFocusSash) || s.itemId === 'focussash';
+          for (const candMv of s.moves) {
+            if (!candMv || candMv.cat === 'Status') continue;
+            const dmgEval = evalAttackerMoveDamageVsTarget(attackerInfo, candMv, effTargetDef, matchupField, battleMode, {
+              targetIsCommander: useCommanderEval,
+              hasNeutralizingGas: partyHasNeutralizingGas
+            });
+            if (!dmgEval) continue;
+            const outspeeds = outspeedSlotSet.has(s.slotIndex) || Boolean(dmgEval.isPrio);
+            if (dmgEval.canOhko && (outspeeds || survivesClean || isFocusSash)) {
+              hasOhkoAnswer = true;
+              has2HkoAnswer = true;
+              if (outspeeds) hasFast2HkoAnswer = true;
+            } else if (dmgEval.is2Hko) {
+              const wins2Hit = (!effIs2Hko && survivesClean) || (outspeeds && dmgEval.guaranteed2Hko && (survivesClean || isFocusSash));
+              if (wins2Hit) {
+                has2HkoAnswer = true;
+                if (outspeeds) hasFast2HkoAnswer = true;
+              }
+            }
+          }
+        }
+      }
+
+      // Reconcile verdict using Lv.50 16-roll offense/defense exchanges & Doubles Commander scenario
+      let adjVerdict = evalRes.verdict;
+      let adjVerdictDetail = evalRes.verdictDetail;
+      const effPartyDamage = useCommanderEval ? (commanderScenario && commanderScenario.partyDamage) : partyDamage;
+      const checkSafeSurvivesOhko = (c) => {
+        const sr = effDmgBySlot.get(c.slot.slotIndex);
+        const w = pickEffectiveSlotDmg(sr, false);
+        return !w || (w.ohkoRolls || 0) < 8;
+      };
+      const checkSafeSurvives2Hko = (c) => {
+        const sr = effDmgBySlot.get(c.slot.slotIndex);
+        const w = pickEffectiveSlotDmg(sr, false);
+        return !w || ((w.ohkoRolls || 0) === 0 && !w.is2Hko);
+      };
+      const surviving2HkoChecks = evalRes.safeCheckIns.filter(checkSafeSurvives2Hko);
+      const allChecksOhkoBroken = Boolean(effPartyDamage && evalRes.safeCheckIns.length > 0 && evalRes.safeCheckIns.every(c => !checkSafeSurvivesOhko(c)));
+      const allChecks2HkoBroken = Boolean(effPartyDamage && evalRes.safeCheckIns.length > 0 && surviving2HkoChecks.length === 0);
+
+      if (adjVerdict === 'favorable' && allChecksOhkoBroken) {
+        adjVerdict = (effOutspeedList.length > 0 && (strongSlots.length > 0 || hasOhkoAnswer)) ? 'even' : 'vulnerable';
+        adjVerdictDetail = useCommanderEval ? 'commanderRisk' : 'ohkoBreaksCheck';
+      } else if (adjVerdict === 'favorable' && !hasOhkoAnswer) {
+        // Target takes 2+ hits to KO: cannot remain 'favorable' without reliable 2HKO pressure & switch-in bulk
+        if (!has2HkoAnswer || strongSlots.length === 0) {
+          if (allChecks2HkoBroken && !hasFast2HkoAnswer) {
+            adjVerdict = 'vulnerable';
+          } else {
+            adjVerdict = 'even';
+          }
+          adjVerdictDetail = useCommanderEval ? 'commanderRisk' : 'multiHitGrind';
+        } else if (allChecks2HkoBroken) {
+          adjVerdict = (strongSlots.length > 0 || hasFast2HkoAnswer) ? 'even' : 'vulnerable';
+          adjVerdictDetail = useCommanderEval ? 'commanderRisk' : 'twoHitCheckBreak';
+        }
+      } else if (adjVerdict === 'even' && !has2HkoAnswer && strongSlots.length === 0 && surviving2HkoChecks.length === 0) {
+        adjVerdict = 'vulnerable';
+        adjVerdictDetail = useCommanderEval ? 'commanderRisk' : 'multiHitGrind';
+      }
+
+      // Doubles Dondozo Commander (+2) additional safeguard when party lacks Haze/Clear Smog/Unaware/Neutralizing Gas
+      if (useCommanderEval && !partyHasCommanderTech) {
+        if (strongSlots.length === 0 && !has2HkoAnswer) {
+          adjVerdict = surviving2HkoChecks.length > 0 ? 'even' : 'vulnerable';
+          adjVerdictDetail = 'commanderRisk';
+        } else if (adjVerdict === 'favorable' && (surviving2HkoChecks.length === 0 || strongSlots.length === 0)) {
+          adjVerdict = 'even';
+          adjVerdictDetail = 'commanderRisk';
+        }
       }
 
       const resolvedRankedRank = isFromRanked
@@ -5804,20 +6068,26 @@
         spPct: (rankedEntry && rankedEntry.spPct) || (threatRankedProf && threatRankedProf.spPct) || 0,
         isExactForm: Boolean(resolvedRankedRank)
       });
-      const koThreatCount = (partyDamage && Array.isArray(partyDamage.slotResults))
-        ? partyDamage.slotResults.filter(sr => {
-            const w = (sr.isSelfIntimidate && sr.worstIntim) ? sr.worstIntim : sr.worstRaw;
-            const wSe = (sr.isSelfIntimidate && sr.worstSeIntim) ? sr.worstSeIntim : sr.worstSeRaw;
+      const riskPartyDamage = (useCommanderEval && !partyHasCommanderTech && commanderScenario && commanderScenario.partyDamage)
+        ? commanderScenario.partyDamage
+        : partyDamage;
+      const koThreatCount = (riskPartyDamage && Array.isArray(riskPartyDamage.slotResults))
+        ? riskPartyDamage.slotResults.filter(sr => {
+            const w = pickEffectiveSlotDmg(sr, false);
+            const wSe = pickEffectiveSlotDmg(sr, true);
             return Boolean((w && w.isOhko) || (wSe && wSe.is2Hko));
           }).length
         : null;
+      const effectiveSafeCount = (effPartyDamage && evalRes.safeCheckIns.length > 0)
+        ? surviving2HkoChecks.length
+        : evalRes.safeCheckIns.length;
       const partyRisk = computePartyThreatRisk(metaRisk, {
         activeCount: active.length,
         weakCount: evalRes.weakMembers.length,
         koThreatCount,
-        safeCount: evalRes.safeCheckIns.length,
+        safeCount: effectiveSafeCount,
         strongCount: strongSlots.length,
-        outspeedCount: evalRes.outspeedSlots.length,
+        outspeedCount: effOutspeedList.length,
         verdict: adjVerdict,
         maxOffense: Math.max(Number(sp.bs.atk) || 0, Number(sp.bs.spa) || 0)
       });
