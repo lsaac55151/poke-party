@@ -8529,7 +8529,8 @@
       { id: 'sgl_duel', kind: 'major' },
       { id: 'sgl_cycle', kind: 'major' },
       { id: 'sgl_setup', kind: 'major' },
-      { id: 'sgl_weather_tr', kind: 'major' },
+      { id: 'sgl_weather', kind: 'major' },
+      { id: 'sgl_trickroom', kind: 'major' },
       { id: 'sgl_balance', kind: 'major' },
       { id: 'sgl_pure_offense', kind: 'skew' },
       { id: 'sgl_pure_stall', kind: 'skew' }
@@ -8689,7 +8690,8 @@
     } else {
       if (skewType === 'pureStall') primaryId = 'sgl_pure_stall';
       else if (skewType === 'pureOffense' && setupCount < 2) primaryId = 'sgl_pure_offense';
-      else if ((hasWeatherCore && weatherAbuserCount >= 2) || (trickRoomCount >= 1 && trSlowCount >= 2)) primaryId = 'sgl_weather_tr';
+      else if (trickRoomCount >= 1 && trSlowCount >= 2) primaryId = 'sgl_trickroom';
+      else if (hasWeatherCore && weatherAbuserCount >= 2) primaryId = 'sgl_weather';
       else if ((screensCount >= 1 || hazardCount >= 1) && setupCount >= 2) primaryId = 'sgl_setup';
       else if (bulkyCount >= 2 && pivotCount >= 2) primaryId = 'sgl_cycle';
       else if ((sashScarfCount >= 2 || priorityCount >= 2) && highPowerCount >= 2 && pureAttackerCount >= Math.max(3, activeCount - 2) && bulkyCount <= 2) {
@@ -8707,6 +8709,8 @@
       if (tailwindCount >= 1) matchedIds.add('dbl_tailwind');
       if (trickRoomCount >= 1) matchedIds.add('dbl_trickroom');
     } else {
+      if (hasWeatherCore) matchedIds.add('sgl_weather');
+      if (trickRoomCount >= 1) matchedIds.add('sgl_trickroom');
       if (bulkyCount >= 2 && pivotCount >= 1) matchedIds.add('sgl_cycle');
       if (setupCount >= 2) matchedIds.add('sgl_setup');
       if (sashScarfCount >= 2 || priorityCount >= 2) matchedIds.add('sgl_duel');
