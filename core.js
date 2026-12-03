@@ -507,7 +507,7 @@ function resolveSlotDisplay(slot) {
   const spEntry = (slot && slot.speciesId && D.dex[slot.speciesId]) || D.dex.pikachu;
   const itemEntry = (slot && slot.itemId) ? (D.items[slot.itemId] || null) : null;
   const showMega = !slot || slot.showMega !== false;
-  const isMegaSpecies = Boolean(spEntry && spEntry.forme && /^Mega/i.test(spEntry.forme));
+  const isMegaSpecies = Boolean(spEntry && spEntry.forme && /(?:^|-)Mega(?:\b|[XYZ])/i.test(spEntry.forme));
   const parentBase = (isMegaSpecies && spEntry.base && D.dex[spEntry.base]) ? D.dex[spEntry.base] : null;
 
   let baseSp = spEntry;

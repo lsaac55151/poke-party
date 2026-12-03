@@ -4660,7 +4660,7 @@ function formatAzAuditCard(au) {
     catLabel = t('azAuditCatTerrain');
   } else if (['auditTrDenialGap', 'auditTrCounterMinusSpeed', 'auditNoSpeedCtrl', 'auditSingleSpeedDropCtrl', 'auditWastedMinusSpeed', 'auditSpeedFieldExposed'].includes(key)) {
     catLabel = t('azAuditCatTrickRoom');
-  } else if (['auditSolePhysical', 'auditSoleSpecial', 'auditLowFirepower', 'auditLowBulk', 'auditBuildMismatchPhys', 'auditBuildMismatchSpec', 'auditOffenseSingleHitTypes'].includes(key)) {
+  } else if (['auditSolePhysical', 'auditSoleSpecial', 'auditLowFirepower', 'auditLowBulk', 'auditBuildMismatchPhys', 'auditBuildMismatchSpec', 'auditOffenseSingleHitTypes', 'auditAssaultVestStatus', 'auditOrbNoSynergy', 'auditCommanderNoDondozo', 'auditSlowStartNoSupport'].includes(key)) {
     catLabel = t('azAuditCatFirepower');
   } else if (['auditChoiceSpreadTrap', 'auditChoiceSpreadTrapWeak'].includes(key)) {
     catLabel = t('azAuditCatGround');
@@ -8254,13 +8254,18 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
       return `${tierTxt ? `${tierTxt} ` : ''}${lbl}(${b.spe}${tieTxt})`;
     };
     const isRankedAdv = Boolean(adv && adv.rankedActive);
+    const fmtSpreadTagLoc = (tagStr) => {
+      if (!tagStr) return '';
+      return String(tagStr).replace(/^Cmd\+2\b/, t('azCmdShortTag'));
+    };
     const fmtTargetMon = (tid, spreadTag, simRank) => {
       const spObj = D.dex[tid];
       const lbl = spObj ? azPick(spObj) : tid;
       const rankTxt = simRank
         ? (isRankedAdv ? ` [${t('azSpAdvRankRanked', { rank: simRank })}]` : ` [Sim #${simRank}]`)
         : '';
-      return `${lbl}${spreadTag ? `(${spreadTag})` : ''}${rankTxt}`;
+      const dispTag = fmtSpreadTagLoc(spreadTag);
+      return `${lbl}${dispTag ? `(${dispTag})` : ''}${rankTxt}`;
     };
     const fmtMoveName = (mid, fallback) => {
       const mvObj = D.moves[mid];
@@ -8304,6 +8309,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
     const items = ((adv && adv.members) || []).map(m => {
       const oa = m.offenseAnalysis || {};
       const badges = [];
+      if (m.commanderBoost) badges.push(`<span class="az-chip good">${escapeOcrHtml(t('azCmdShortTag'))}</span>`);
       if (oa.natureMismatch) badges.push(`<span class="az-chip warn">${escapeOcrHtml(natName(oa.natureMismatch.fixNature))}</span>`);
       if (m.unspentSp >= 2) badges.push(`<span class="az-chip warn">-${m.unspentSp} SP</span>`);
       if (m.natureEfficiency) badges.push(`<span class="az-chip good">+${m.natureEfficiency.savedSp} SP</span>`);
@@ -8344,7 +8350,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                           <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${fl.simRank ? ` <span class="az-sp-card-rank">#${fl.simRank}</span>` : ''}</span>
                           <span class="az-chip ${isFree ? 'good' : 'info'} az-sp-card-badge">${escapeOcrHtml(tag)}</span>
                         </div>
-                        <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
+                        <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}${fl.spreadSingleApplied ? ` <span class="az-chip caution" style="font-size:9.5px;padding:0 4px;">${escapeOcrHtml(t('azSpAdvSpreadSingleChip'))}</span>` : ''}</div>
                       </div>
                     </div>
                     <div class="az-sp-card-dmg">
@@ -8532,7 +8538,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                           ${renderSpCardSprite(x.targetId, true)}
                           <div class="az-sp-card-meta">
                             <div class="az-sp-card-head-row">
-                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(x.spreadTag)}</span>` : ''}</span>
+                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(fmtSpreadTagLoc(x.spreadTag))}</span>` : ''}</span>
                               <span class="az-chip good az-sp-card-badge">${escapeOcrHtml(t('azSpAdvSecuredOhkoTag'))}</span>
                             </div>
                             <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
@@ -8569,7 +8575,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                           ${renderSpCardSprite(x.targetId, true)}
                           <div class="az-sp-card-meta">
                             <div class="az-sp-card-head-row">
-                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(x.spreadTag)}</span>` : ''}</span>
+                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(fmtSpreadTagLoc(x.spreadTag))}</span>` : ''}</span>
                               <span class="az-chip ${badgeCls} az-sp-card-badge">${escapeOcrHtml(badgeTxt)}</span>
                             </div>
                             <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
@@ -8599,7 +8605,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                           ${renderSpCardSprite(x.targetId, true)}
                           <div class="az-sp-card-meta">
                             <div class="az-sp-card-head-row">
-                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(x.spreadTag)}</span>` : ''}</span>
+                              <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(fmtSpreadTagLoc(x.spreadTag))}</span>` : ''}</span>
                               <span class="az-chip caution az-sp-card-badge">${escapeOcrHtml(t('azSpAdvRollOhkoShort', { pct: x.ohkoPct }))}</span>
                             </div>
                             <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
@@ -8614,11 +8620,78 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                 </div>
               </div>`);
           }
+          if (oa.commanderOffense && ((oa.commanderOffense.securedOhkos && oa.commanderOffense.securedOhkos.length) || (oa.commanderOffense.rollOhkos && oa.commanderOffense.rollOhkos.length))) {
+            const cmdSec = (oa.commanderOffense.securedOhkos || []).slice(0, 6);
+            const cmdRoll = (oa.commanderOffense.rollOhkos || []).slice(0, 6);
+            if (cmdSec.length) {
+              offBlocks.push(`
+                <div style="margin-top:4px;padding-top:8px;border-top:1px solid var(--border-hairline);">
+                  <div class="modal-subhint" style="margin-bottom:6px;display:flex;align-items:center;gap:6px;"><span class="az-chip good">${escapeOcrHtml(t('azCmdShortTag'))}</span><span>${escapeOcrHtml(t('azSpAdvCmdOffTitle'))}</span></div>
+                  <div class="az-sp-card-grid is-compact ${getSpGridColsCls(cmdSec.length)}">
+                    ${cmdSec.map(x => {
+                      const monName = fmtMonNameOnly(x.targetId);
+                      const mvText = fmtMoveName(x.moveId, x.moveName);
+                      const rangeTxt = x.maxPct ? `${x.minPct}~${x.maxPct}%` : `${x.minPct}%~`;
+                      return `
+                        <div class="az-sp-card is-target is-good-tone">
+                          <div class="az-sp-card-top">
+                            ${renderSpCardSprite(x.targetId, true)}
+                            <div class="az-sp-card-meta">
+                              <div class="az-sp-card-head-row">
+                                <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(fmtSpreadTagLoc(x.spreadTag))}</span>` : ''}</span>
+                                <span class="az-chip good az-sp-card-badge">${escapeOcrHtml(t('azSpAdvSecuredOhkoTag'))}</span>
+                              </div>
+                              <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
+                            </div>
+                          </div>
+                          <div class="az-sp-card-stat">
+                            <span class="az-stat-mono az-sp-card-pct is-good">${escapeOcrHtml(rangeTxt)}</span>
+                            ${renderSpTargetItemBadge(x.targetItemId, x.targetItemPct)}
+                          </div>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                </div>`);
+            }
+            if (cmdRoll.length) {
+              offBlocks.push(`
+                <div>
+                  <div class="modal-subhint" style="margin-bottom:6px;display:flex;align-items:center;gap:6px;"><span class="az-chip info">${escapeOcrHtml(t('azCmdShortTag'))}</span><span>${escapeOcrHtml(t('azSpAdvCmdRollTitle'))}</span></div>
+                  <div class="az-sp-card-grid is-compact ${getSpGridColsCls(cmdRoll.length)}">
+                    ${cmdRoll.map(x => {
+                      const monName = fmtMonNameOnly(x.targetId);
+                      const mvText = fmtMoveName(x.moveId, x.moveName);
+                      return `
+                        <div class="az-sp-card is-target is-warn-tone">
+                          <div class="az-sp-card-top">
+                            ${renderSpCardSprite(x.targetId, true)}
+                            <div class="az-sp-card-meta">
+                              <div class="az-sp-card-head-row">
+                                <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${x.spreadTag ? ` <span class="az-sp-card-rank">${escapeOcrHtml(fmtSpreadTagLoc(x.spreadTag))}</span>` : ''}</span>
+                                <span class="az-chip caution az-sp-card-badge">${escapeOcrHtml(t('azSpAdvRollOhkoShort', { pct: x.ohkoPct }))}</span>
+                              </div>
+                              <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}</div>
+                            </div>
+                          </div>
+                          <div class="az-sp-card-stat">
+                            <span class="az-stat-mono az-sp-card-pct is-warn">${x.minPct}~${x.maxPct}%</span>
+                            ${renderSpTargetItemBadge(x.targetItemId, x.targetItemPct)}
+                          </div>
+                        </div>`;
+                    }).join('')}
+                  </div>
+                </div>`);
+            }
+          }
           const offenseCard = oa.primaryOffKey ? `
             <div class="az-fm-detail-card">
               <div class="az-subsec-head" style="justify-content:space-between;gap:6px;flex-wrap:wrap;">
                 <span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azSpAdvSecOffense', { mode: bulkModeLbl }))}</span>
-                ${oa.hasAdaptability ? `<span class="az-chip info" id="azSpAdaptBadge">${escapeOcrHtml(t('azSpAdvAdaptabilityTag'))}</span>` : ''}
+                <span style="display:flex;gap:4px;flex-wrap:wrap;">
+                  ${oa.hasAdaptability ? `<span class="az-chip info" id="azSpAdaptBadge">${escapeOcrHtml(t('azSpAdvAdaptabilityTag'))}</span>` : ''}
+                  ${oa.hasSpecialOrder ? `<span class="az-chip good">${escapeOcrHtml(t('azSpAdvTag_specialorder'))}</span>` : ''}
+                  ${oa.hasToxicBoost2x ? `<span class="az-chip good">${escapeOcrHtml(t('azSpAdvTag_toxicboost'))}</span>` : ''}
+                </span>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
                 ${offBlocks.join('') || `<div class="modal-subhint">✓ ${escapeOcrHtml(t('azSpAdvOffNone'))}</div>`}
@@ -8640,6 +8713,21 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                 <div class="modal-subhint">✓ ${escapeOcrHtml(t('azSpAdvBulkOk', { cur: curBulkTxt, gain: boSeed.gainPct }))} (${boSeed.curPhysBulk.toLocaleString()} / ${boSeed.curSpecBulk.toLocaleString()})</div>`}
             </div>` : '';
 
+          const boCmd = m.bulkOptCommander;
+          const optCmdBulkTxt = boCmd ? `${boCmd.optBulk[0]} HP / ${boCmd.optBulk[1]} Def / ${boCmd.optBulk[2]} SpD` : '';
+          const bulkCmdSubHtml = (m.commanderBoost && boCmd && boCmd.bulkBudget >= 6) ? `
+            <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-hairline);">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                <span class="az-chip good">${escapeOcrHtml(t('azSpAdvBulkCmdLabel'))}</span>
+              </div>
+              ${(boCmd.gainPct >= 0.8 && curBulkTxt !== optCmdBulkTxt) ? `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <div style="font-size:12px;">${escapeOcrHtml(t('azSpAdvBulkGain', { budget: boCmd.bulkBudget, cur: curBulkTxt, opt: optCmdBulkTxt, gain: boCmd.gainPct, cp: boCmd.curPhysBulk.toLocaleString(), op: boCmd.optPhysBulk.toLocaleString(), cs: boCmd.curSpecBulk.toLocaleString(), os: boCmd.optSpecBulk.toLocaleString() }))}</div>
+                  <button type="button" class="btn btn-outline-neutral" style="height:26px;font-size:11px;flex-shrink:0;" onclick="applySpNatureAdvice(${m.slotIndex}, '${escapeOcrHtml(m.nature)}', '${spCsv(boCmd.optSp)}')">${escapeOcrHtml(t('azSpAdvApplyBtn'))}</button>
+                </div>` : `
+                <div class="modal-subhint">✓ ${escapeOcrHtml(t('azSpAdvBulkOk', { cur: curBulkTxt, gain: boCmd.gainPct }))} (${boCmd.curPhysBulk.toLocaleString()} / ${boCmd.curSpecBulk.toLocaleString()})</div>`}
+            </div>` : '';
+
           const bulkCard = bo.bulkBudget >= 6 ? `
             <div class="az-fm-detail-card">
               <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azSpAdvSecBulk'))}</span></div>
@@ -8652,16 +8740,21 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                 </div>` : `
                 <div class="modal-subhint" style="margin-top:4px;">✓ ${escapeOcrHtml(t('azSpAdvBulkOk', { cur: curBulkTxt, gain: bo.gainPct }))}</div>`}
               ${bulkSeedSubHtml}
+              ${bulkCmdSubHtml}
             </div>` : '';
 
           const speedLines = [];
           if (sa.justBelow.length) speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeBeat'))}:</strong> ${escapeOcrHtml(sa.justBelow.map(fmtBenchMon).join(', '))}</div>`);
           if (sa.twJustBelow.length) speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeTwBeat'))}:</strong> ${escapeOcrHtml(sa.twJustBelow.map(fmtBenchMon).join(', '))}</div>`);
+          if (sa.cmdJustBelow && sa.cmdJustBelow.length) speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeCmdBeat'))}:</strong> ${escapeOcrHtml(sa.cmdJustBelow.map(fmtBenchMon).join(', '))}</div>`);
           if (sa.ties.length) {
             const tieSuffix = sa.isMinSpeIntent
               ? ` (${t('azSpAdvSpeTieTr')})`
               : (sa.curSpeSp >= 32 ? ` (${t('azSpAdvSpeTieMax')})` : '');
             speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeTie'))}:</strong> ${escapeOcrHtml(sa.ties.map(fmtBenchMon).join(', '))}${escapeOcrHtml(tieSuffix)}</div>`);
+          }
+          if (sa.cmdTies && sa.cmdTies.length) {
+            speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeCmdTie'))}:</strong> ${escapeOcrHtml(sa.cmdTies.map(fmtBenchMon).join(', '))}</div>`);
           }
           if (sa.deadzoneSp >= 2) speedLines.push(`<div class="az-chip info" style="width:fit-content;">${escapeOcrHtml(t('azSpAdvSpeDeadzone', { n: sa.deadzoneSp }))}</div>`);
           if (sa.reachableUp.length) {
@@ -8672,6 +8765,10 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
             const twTxt = sa.twReachable.map(u => `${fmtBenchMon(u)} → Spe ${u.needSp} (+${u.deltaSp}, TW ${u.newTwSpe})`).join(' · ');
             speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeTwUp'))}:</strong> ${escapeOcrHtml(twTxt)}</div>`);
           }
+          if (sa.cmdReachable && sa.cmdReachable.length) {
+            const cmdTxt = sa.cmdReachable.map(u => `${fmtBenchMon(u)} → Spe ${u.needSp} (+${u.deltaSp}, +2 S ${u.newCmdSpe})`).join(' · ');
+            speedLines.push(`<div><strong>${escapeOcrHtml(t('azSpAdvSpeCmdUp'))}:</strong> ${escapeOcrHtml(cmdTxt)}</div>`);
+          }
           const trNoteHtml = sa.trNatureNote ? `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--sem-info-bd,rgba(29,101,193,0.28));background:var(--sem-info-bg,rgba(29,101,193,0.08));">
               <div style="font-size:12px;">
@@ -8680,11 +8777,17 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
               <button type="button" class="btn btn-primary-cta" style="height:26px;font-size:11px;flex-shrink:0;" onclick="applySpNatureAdvice(${m.slotIndex}, '${escapeOcrHtml(sa.trNatureNote.altNature)}', '${spCsv(m.sp)}')">${escapeOcrHtml(t('azSpAdvApplyNatBtn'))}</button>
             </div>` : '';
 
-          const speModeBadge = sa.speedMode === 'scarf'
-            ? t('azSpAdvSpeModeScarf', { spe: sa.effSpe })
-            : (sa.speedMode === 'weather2x'
-              ? t('azSpAdvSpeModeWeather', { spe: sa.effSpe })
-              : (isSingles ? `+1 ${sa.plusOneSpe}` : `TW ${sa.twSpe}`));
+          const speModeBadge = sa.commanderSpe
+            ? t('azSpAdvSpeModeCommander', { spe: sa.commanderSpe })
+            : (sa.speedMode === 'scarf'
+              ? t('azSpAdvSpeModeScarf', { spe: sa.effSpe })
+              : (sa.speedMode === 'quickfeet'
+                ? t('azSpAdvSpeModeQuickFeet', { spe: sa.effSpe })
+                : (sa.speedMode === 'slowstart'
+                  ? t('azSpAdvSpeModeSlowStart', { spe: sa.effSpe })
+                  : (sa.speedMode === 'weather2x'
+                    ? t('azSpAdvSpeModeWeather', { spe: sa.effSpe })
+                    : (isSingles ? `+1 ${sa.plusOneSpe}` : `TW ${sa.twSpe}`)))));
 
           const speedCard = `
             <div class="az-fm-detail-card">
@@ -8740,6 +8843,38 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
             ? renderFlipList(m.flipsSeed, t('azSpAdvSecSurvSeed'))
             : '';
 
+          const survCmdSavedCard = (m.commanderBoost && m.commanderSavedBenchmarks && m.commanderSavedBenchmarks.length) ? `
+            <div class="az-fm-detail-card">
+              <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azSpAdvSecSurvCmdSaved'))}</span></div>
+              <div class="az-sp-card-grid is-compact ${getSpGridColsCls(m.commanderSavedBenchmarks.length)}" style="margin-top:8px;">
+                ${m.commanderSavedBenchmarks.map(r => {
+                  const monName = fmtMonNameOnly(r.speciesId);
+                  const mvText = fmtMoveWithTag(r.moveId, r.tag, r.moveId, r.atkSpreadTag || '');
+                  return `
+                    <div class="az-sp-card is-target is-good-tone">
+                      <div class="az-sp-card-top">
+                        ${renderSpCardSprite(r.speciesId, true)}
+                        <div class="az-sp-card-meta">
+                          <div class="az-sp-card-head-row">
+                            <span class="az-sp-card-name" title="${escapeOcrHtml(monName)}">${escapeOcrHtml(monName)}${r.simRank ? ` <span class="az-sp-card-rank">#${r.simRank}</span>` : ''}</span>
+                            <span class="az-chip good az-sp-card-badge">${escapeOcrHtml(t('azCmdShortTag'))}</span>
+                          </div>
+                          <div class="az-sp-card-move" title="${escapeOcrHtml(mvText)}">${escapeOcrHtml(mvText)}${r.spreadSingleApplied ? ` <span class="az-chip caution" style="font-size:9.5px;padding:0 4px;">${escapeOcrHtml(t('azSpAdvSpreadSingleChip'))}</span>` : ''}</div>
+                        </div>
+                      </div>
+                      <div class="az-sp-card-stat">
+                        <span class="az-stat-mono az-sp-card-pct is-good">${r.minPct}~${r.maxPct}%</span>
+                        <span class="az-sp-card-subpct">${escapeOcrHtml(t('azSpAdvCmdSavedDetail', { rmin: r.rawMinPct, rmax: r.rawMaxPct, rohko: r.rawOhkoPct, smin: r.minPct, smax: r.maxPct }))}</span>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>` : '';
+
+          const survCmdCard = (m.commanderBoost && m.flipsCommander && m.flipsCommander.length)
+            ? renderFlipList(m.flipsCommander, t('azSpAdvSecSurvCmd'))
+            : '';
+
           const close2hkoCard = m.close2hko.length ? `
             <div class="az-fm-detail-card">
               <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azSpAdvClose2hko'))}</span></div>
@@ -8749,6 +8884,9 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                   const mvText = fmtMoveWithTag(r.moveId, r.tag, r.moveId, r.atkSpreadTag || '');
                   const seedSub = (r.seedMaxPct != null)
                     ? ` · ${t('azSeedShortTag')}: ${r.seedMinPct}~${r.seedMaxPct}%`
+                    : '';
+                  const cmdSub = (r.cmdMaxPct != null)
+                    ? ` · ${t('azCmdShortTag')}: ${r.cmdMinPct}~${r.cmdMaxPct}%`
                     : '';
                   return `
                     <div class="az-sp-card is-target is-good-tone">
@@ -8764,7 +8902,7 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                       </div>
                       <div class="az-sp-card-stat">
                         <span class="az-stat-mono az-sp-card-pct is-good">${r.minPct}~${r.maxPct}%</span>
-                        <span class="az-sp-card-subpct">${escapeOcrHtml(t('azSpAdvSurviveMaxTag', { max: r.maxPct }) + seedSub)}</span>
+                        <span class="az-sp-card-subpct">${escapeOcrHtml(t('azSpAdvSurviveMaxTag', { max: r.maxPct }) + seedSub + cmdSub)}</span>
                       </div>
                     </div>`;
                 }).join('')}
@@ -8811,6 +8949,14 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
                </div>`
             : '';
 
+          const mdNotesHtml = (Array.isArray(m.mdNotes) && m.mdNotes.length) ? `
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
+              ${m.mdNotes.map(n => {
+                const txt = t(`azMdNote_${n.kind}`, { stat: statLbl[n.orderUpStat] || n.orderUpStat || 'Atk' });
+                return `<span class="az-chip ${n.tone || 'info'}" style="font-size:10.5px;">${escapeOcrHtml(txt)}</span>`;
+              }).join('')}
+            </div>` : '';
+
           return `
             <div class="az-fm-detail-card">
               <div class="az-fm-detail-head">
@@ -8824,13 +8970,14 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
               </div>
               <div class="az-stat-mono" style="font-size:11.5px;margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
                 <span>HP <strong>${rs.hp}</strong></span>
-                <span>Atk <strong>${escapeOcrHtml(atkDisp)}</strong></span>
-                <span>Def <strong>${rs.def}</strong>${m.seedBoost && m.seedBoost.boostStat === 'def' ? ` <span class="az-chip info" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvSeedStatNote', { val: Math.floor(rs.def * 1.5) }))}</span>` : ''}</span>
-                <span>SpA <strong>${rs.spa}</strong></span>
-                <span>SpD <strong>${rs.spd}</strong>${m.seedBoost && m.seedBoost.boostStat === 'spd' ? ` <span class="az-chip info" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvSeedStatNote', { val: Math.floor(rs.spd * 1.5) }))}</span>` : ''}</span>
-                <span>Spe <strong>${rs.spe}</strong></span>
+                <span>Atk <strong>${escapeOcrHtml(atkDisp)}</strong>${m.commanderBoost ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvCmdStatNote', { val: rs.atk * 2 }))}</span>` : ''}</span>
+                <span>Def <strong>${rs.def}</strong>${m.seedBoost && m.seedBoost.boostStat === 'def' ? ` <span class="az-chip info" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvSeedStatNote', { val: Math.floor(rs.def * 1.5) }))}</span>` : ''}${m.commanderBoost ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvCmdStatNote', { val: rs.def * 2 }))}</span>` : ''}</span>
+                <span>SpA <strong>${rs.spa}</strong>${m.shownAbilId === 'specialorder' ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">+1: ${Math.floor(rs.spa * 1.5)}</span>` : ''}${m.commanderBoost ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvCmdStatNote', { val: rs.spa * 2 }))}</span>` : ''}</span>
+                <span>SpD <strong>${rs.spd}</strong>${m.seedBoost && m.seedBoost.boostStat === 'spd' ? ` <span class="az-chip info" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvSeedStatNote', { val: Math.floor(rs.spd * 1.5) }))}</span>` : ''}${m.commanderBoost ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvCmdStatNote', { val: rs.spd * 2 }))}</span>` : ''}</span>
+                <span>Spe <strong>${rs.spe}</strong>${m.commanderBoost ? ` <span class="az-chip good" style="font-size:10px;padding:0 5px;">${escapeOcrHtml(t('azSpAdvCmdStatNote', { val: rs.spe * 2 }))}</span>` : ''}</span>
               </div>
               <div class="modal-subhint" style="margin-top:3px;">${escapeOcrHtml(fmtSp(m.sp))}</div>
+              ${mdNotesHtml}
               ${alertBanners.join('')}
             </div>
             ${rankedItemCard}
@@ -8842,6 +8989,8 @@ function buildAzExplorer_picksRoles(ctx, tab, query) {
             ${survIntimCard}
             ${survSeedSavedCard}
             ${survSeedCard}
+            ${survCmdSavedCard}
+            ${survCmdCard}
             ${close2hkoCard}
             ${rankedProfileCard}`;
         }
@@ -9176,6 +9325,11 @@ function buildAzExplorer_meta(ctx, tab, query) {
             const seedIntimHtml = sr.seedIntimFlipsSurvival && sr.worstSeedIntim
               ? `<span class="az-sim-stat-chip is-good">${escapeOcrHtml(t('azMetaDmgSeedIntimSurvive', { min: sr.worstSeedIntim.minPct, max: sr.worstSeedIntim.maxPct }))}</span>`
               : '';
+            const cmdHtml = sr.commanderFlipsSurvival && sr.worstCommander
+              ? `<span class="az-sim-stat-chip is-good">${escapeOcrHtml(t('azMetaDmgCmdSurvive', { min: sr.worstCommander.minPct, max: sr.worstCommander.maxPct }))}</span>`
+              : (sr.commanderReducesDmg && sr.worstCommander
+                ? `<span class="az-sim-stat-chip is-warn">${escapeOcrHtml(t('azMetaDmgCmdReduce', { min: sr.worstCommander.minPct, max: sr.worstCommander.maxPct }))}</span>`
+                : '');
             return `
               <div class="az-meta-dmg-row ${isOhko ? 'is-ohko' : 'is-roll'}">
                 <div class="az-meta-dmg-mon">
@@ -9190,6 +9344,7 @@ function buildAzExplorer_meta(ctx, tab, query) {
                   ${intimHtml}
                   ${seedHtml}
                   ${seedIntimHtml}
+                  ${cmdHtml}
                 </div>
               </div>`;
           }).join('')}
@@ -9214,6 +9369,15 @@ function buildAzExplorer_meta(ctx, tab, query) {
          </div>`
       : '';
 
+    const cmdSecHtml = (pd.commanderSavedSlots && pd.commanderSavedSlots.length)
+      ? `<div>
+           <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azMetaDmgCmdTitle'))}</span></div>
+           <div class="az-pair-tags">
+             ${pd.commanderSavedSlots.map(sr => `<span class="az-chip good">#${sr.slotIndex + 1} ${escapeOcrHtml(azPick(sr.speciesEntry))} · ${escapeOcrHtml(fmtDmgMoveLbl(sr.worstCommander))} (${sr.worstCommander.minPct}~${sr.worstCommander.maxPct}%)</span>`).join('')}
+           </div>
+         </div>`
+      : '';
+
     const survSecHtml = `
       <div>
         <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azMetaDmgSurviveTitle'))}</span></div>
@@ -9227,7 +9391,10 @@ function buildAzExplorer_meta(ctx, tab, query) {
                 const seedDual = (sr.seedBoost && sr.seedReducesDmg && sr.worstSeed)
                   ? ` → ${t('azSeedShortTag')}: ${sr.worstSeed.maxPct}%`
                   : '';
-                return `<span class="az-chip ${cls}">#${sr.slotIndex + 1} ${escapeOcrHtml(azPick(sr.speciesEntry))} · ${escapeOcrHtml(fmtDmgMoveLbl(sr.worstRaw))} (${sr.worstRaw.maxPct}%${escapeOcrHtml(seedDual)})</span>`;
+                const cmdDual = (sr.isAllyCommanderDozo && sr.commanderReducesDmg && sr.worstCommander)
+                  ? ` → ${t('azCmdShortTag')}: ${sr.worstCommander.maxPct}%`
+                  : '';
+                return `<span class="az-chip ${cls}">#${sr.slotIndex + 1} ${escapeOcrHtml(azPick(sr.speciesEntry))} · ${escapeOcrHtml(fmtDmgMoveLbl(sr.worstRaw))} (${sr.worstRaw.maxPct}%${escapeOcrHtml(seedDual + cmdDual)})</span>`;
               }).join('')
             : `<span class="az-chip warn">${escapeOcrHtml(t('azMetaDmgSafeNone'))}</span>`}
         </div>
@@ -9240,6 +9407,7 @@ function buildAzExplorer_meta(ctx, tab, query) {
       </div>
       ${intimSecHtml}
       ${seedSecHtml}
+      ${cmdSecHtml}
       ${survSecHtml}`;
   };
 
@@ -9278,7 +9446,7 @@ function buildAzExplorer_meta(ctx, tab, query) {
     const vText = getVerdictText(r);
     const displayRank = r.rankedRank || null;
     const rankPrefix = displayRank ? `#${displayRank} ` : '';
-    const isMegaSp = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+    const isMegaSp = Boolean(sp.forme && /(?:^|-)Mega(?:\b|[XYZ])/i.test(sp.forme));
     const strongSlots = Array.isArray(r.strongSlots) ? r.strongSlots : [];
     const strongBit = strongSlots.length
       ? t('azMetaMpItemHas', { count: strongSlots.length })
@@ -9442,6 +9610,34 @@ function buildAzExplorer_meta(ctx, tab, query) {
       : '';
 
     const partyDmgHtml = renderMetaPartyDamageHtml(r.partyDamage);
+    const commanderScenarioHtml = (r.commanderScenario && r.commanderScenario.partyDamage) ? (() => {
+      const cs = r.commanderScenario;
+      const csDmgHtml = renderMetaPartyDamageHtml(cs.partyDamage);
+      const csHitsHtml = (cs.bestHits && cs.bestHits.length)
+        ? `<div style="margin-top:8px;">
+             <div class="az-subsec-head"><span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azMetaCmdBestHitsTitle'))}</span></div>
+             <div class="az-pair-tags">
+               ${cs.bestHits.map(h => {
+                 const cls = h.canOhko ? 'good' : (h.maxPct >= 50 ? 'info' : 'caution');
+                 const tags = [];
+                 if (h.ignoresBoosts) tags.push(t('azMetaCmdIgnoresBoosts'));
+                 if (h.spreadSingle) tags.push(t('azSpAdvSpreadSingleChip'));
+                 const tagBit = tags.length ? ` · ${tags.join('·')}` : '';
+                 return `<span class="az-chip ${cls}">#${h.slotIndex + 1} ${escapeOcrHtml(azPick(h.speciesEntry))} · ${escapeOcrHtml(azPick(h.move))} (${h.minPct}~${h.maxPct}%${escapeOcrHtml(tagBit)})</span>`;
+               }).join('')}
+             </div>
+           </div>`
+        : '';
+      return `
+        <div class="az-meta-diag-box az-meta-dmg-card" style="border-color:var(--sem-warn-bd,rgba(245,158,11,0.45));">
+          <div class="az-subsec-head" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span class="az-subsec-title"><span class="az-subsec-bar"></span>${escapeOcrHtml(t('azMetaCmdSecTitle', { spe: cs.threatSpe }))}</span>
+            <span class="az-chip ${cs.outspeedSlots.length ? 'good' : 'warn'}">${escapeOcrHtml(cs.outspeedSlots.length ? t('azMetaFastBadge', { count: cs.outspeedSlots.length }) : t('azMetaSlowBadge'))}</span>
+          </div>
+          ${csDmgHtml}
+          ${csHitsHtml}
+        </div>`;
+    })() : '';
     const nameSubTxt = (!isEnUi && sp.name && sp.name !== azPick(sp)) ? sp.name : '';
     const typeChips16x9Html = (sp.types || ['Normal']).map(tp => {
       const ti = TYPE_INFO[tp] || TYPE_INFO.Normal;
@@ -9609,6 +9805,7 @@ function buildAzExplorer_meta(ctx, tab, query) {
           </div>
 
           ${partyDmgHtml ? `<div class="az-meta-diag-box az-meta-dmg-card">${partyDmgHtml}</div>` : ''}
+          ${commanderScenarioHtml}
         </div>`
     };
   });
@@ -9630,7 +9827,7 @@ function renderCandidate16x9SheetCard(sp, tpl, cardOpts = {}) {
   const lblNat = isJaUi ? '性格' : (isEnUi ? 'Nature' : '성격');
   const lblBst = isJaUi ? '種族値' : (isEnUi ? 'Base' : '종족값');
 
-  const isMegaSp = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+  const isMegaSp = Boolean(sp.forme && /(?:^|-)Mega(?:\b|[XYZ])/i.test(sp.forme));
   const useRanked = azState.metaSource !== 'sim';
   const rankedProf = cardOpts.rankedProfile !== undefined
     ? cardOpts.rankedProfile

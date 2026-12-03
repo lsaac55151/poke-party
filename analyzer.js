@@ -147,7 +147,7 @@
       'muddywater', 'surf', 'hypervoice', 'makeitrain', 'expandingforce', 'waterspout',
       'originpulse', 'precipiceblades', 'astralbarrage', 'glacialance', 'discharge',
       'sludgewave', 'snarl', 'icywind', 'electroweb', 'breakingswipe', 'bleakwindstorm',
-      'sandsearstorm', 'wildboltstorm', 'springtidestorm', 'matchagotcha'
+      'sandsearstorm', 'wildboltstorm', 'springtidestorm', 'matchagotcha', 'dragonenergy'
     ]),
     allyHitSpread: new Set(['earthquake', 'surf', 'discharge', 'sludgewave', 'bulldoze', 'lavaplume', 'explosion', 'selfdestruct']),
     weatherAbilities: new Set(['drought', 'drizzle', 'sandstream', 'snowwarning', 'orichalcumpulse']),
@@ -206,6 +206,89 @@
     return typeof root.toEnKey === 'function'
       ? root.toEnKey(raw)
       : String(raw || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function isMegaForme(forme) {
+    return Boolean(forme && /(?:^|-)Mega(?:\b|[XYZ])/i.test(String(forme)));
+  }
+
+  const ALLY_HIT_SPREAD_ALL = new Set([
+    'earthquake', 'surf', 'discharge', 'sludgewave', 'bulldoze', 'lavaplume',
+    'explosion', 'selfdestruct', 'brutalswing', 'paraboliccharge', 'petalblizzard',
+    'boomburst', 'mistyexplosion', 'mindblown'
+  ]);
+  const CRIT_GUARANTEED_MOVES = new Set([
+    'frostbreath', 'stormthrow', 'wickedblow', 'surgingstrikes', 'flowertrick', 'zippyzap'
+  ]);
+  const IGNORE_DEF_STAGE_MOVES = new Set([
+    'sacredsword', 'chipaway', 'darkestlariat'
+  ]);
+  const ORB_STATUS_ITEMS = new Set(['flameorb', 'toxicorb']);
+
+  /**
+   * Pokémon Champions Regulation M-D Commander rule:
+   * While Tatsugiri is inside Dondozo, Tatsugiri is treated as off-field, so foe-only spread moves
+   * hit only Dondozo at 1.0x single-target damage instead of 0.75x spread damage.
+   * Ally-hitting spread moves (Earthquake, Surf, Discharge, etc.) still hit the opponent's partner (0.75x).
+   */
+  function isCommanderSingleTargetSpread(moveId, isSpread) {
+    if (!isSpread) return false;
+    return !ALLY_HIT_SPREAD_ALL.has(normId(moveId));
+  }
+
+  function isTatsugiriSpeciesId(id) {
+    const nid = normId(id);
+    return nid === 'tatsugiri' || nid.startsWith('tatsugiri');
+  }
+
+  function getTatsugiriOrderUpStat(spEntry) {
+    const sid = normId(spEntry && (spEntry.id || spEntry.name));
+    if (sid.includes('droopy')) return 'def';
+    if (sid.includes('stretchy')) return 'spe';
+    return 'atk';
+  }
+
+  /**
+   * Detect active Commander (Dondozo + Commander Tatsugiri) pairing in Doubles.
+   * Supports Mega-capable Tatsugiri holding Tatsugirinite whose base ability is Commander.
+   */
+  function detectPartyCommanderInfo(resolvedSlots, battleMode = 'doubles') {
+    if (normalizeBattleMode(battleMode) !== 'doubles') return null;
+    const active = (resolvedSlots || []).filter(s => s && !s.empty);
+    const dondozoSlot = active.find(s => normId((s.activeSp && s.activeSp.id) || (s.baseSp && s.baseSp.id)) === 'dondozo');
+    if (!dondozoSlot) return null;
+    const tatsugiriSlot = active.find(s => {
+      const baseId = normId((s.baseSp && s.baseSp.id) || (s.activeSp && s.activeSp.id));
+      if (!isTatsugiriSpeciesId(baseId)) return false;
+      const shownAb = normId(s.shownAbilId);
+      const baseAb = normId(s.baseAbilId || (s.baseAbil && (s.baseAbil.id || s.baseAbil.name)));
+      return shownAb === 'commander' || baseAb === 'commander';
+    });
+    if (!tatsugiriSlot) return null;
+    const baseTatsu = tatsugiriSlot.baseSp || tatsugiriSlot.activeSp;
+    return {
+      active: true,
+      dondozoSlotIndex: dondozoSlot.slotIndex,
+      tatsugiriSlotIndex: tatsugiriSlot.slotIndex,
+      tatsugiriSp: baseTatsu,
+      tatsugiriMegaCapable: Boolean(tatsugiriSlot.megaSp),
+      orderUpStat: getTatsugiriOrderUpStat(baseTatsu),
+      stageBoost: 2,
+      singleTargetSpread: true
+    };
+  }
+
+  function getEffectiveSlotSpeed(rawSpe, itemId = '', abilId = '', opts = {}) {
+    const base = Number(rawSpe || 0);
+    if (base <= 0) return 0;
+    const it = normId(itemId);
+    const ab = normId(abilId);
+    let spe = base;
+    if (opts.commanderStage) spe = Math.floor(spe * ((2 + opts.commanderStage) / 2));
+    if (it === 'choicescarf') spe = Math.floor(spe * 1.5);
+    else if (ab === 'quickfeet' && ORB_STATUS_ITEMS.has(it)) spe = Math.floor(spe * 1.5);
+    else if (ab === 'slowstart' && !opts.hasNeutralizingGas) spe = Math.floor(spe * 0.5);
+    return spe;
   }
 
   function getSpeciesDexNum(spOrId, dex = getDex()) {
@@ -640,7 +723,7 @@
     const dex = dexOverride || getDex();
     const sp = (spOrId && typeof spOrId === 'object') ? spOrId : dex[normId(spOrId)];
     if (!sp) return normId(spOrId);
-    const isMega = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+    const isMega = Boolean(isMegaForme(sp.forme));
     if (isMega && sp.base) return normId(sp.base);
     return normId(sp.id || spOrId);
   }
@@ -662,7 +745,7 @@
     const sid = normId(speciesId);
     if (!sid) return [];
     const spEntry = dex[sid] || null;
-    const baseId = (spEntry && spEntry.forme && /^Mega/i.test(spEntry.forme) && spEntry.base && dex[spEntry.base])
+    const baseId = (spEntry && isMegaForme(spEntry.forme) && spEntry.base && dex[spEntry.base])
       ? normId(spEntry.base)
       : sid;
     const partnersMap = battleMode === 'singles' ? data.singlesPartners : data.doublesPartners;
@@ -704,7 +787,7 @@
     const sid = normId(speciesId);
     if (!sid) return null;
     const spEntry = dex[sid] || null;
-    const baseId = (spEntry && spEntry.forme && /^Mega/i.test(spEntry.forme) && spEntry.base && dex[spEntry.base])
+    const baseId = (spEntry && isMegaForme(spEntry.forme) && spEntry.base && dex[spEntry.base])
       ? normId(spEntry.base)
       : sid;
 
@@ -844,7 +927,7 @@
     const dex = getDex();
     const sid = normId(speciesId);
     const sp = (opts && opts.speciesEntry) || (sid ? dex[sid] : null);
-    const isMega = Boolean(sp && sp.forme && /^Mega/i.test(sp.forme));
+    const isMega = Boolean(sp && isMegaForme(sp.forme));
     const bs = (sp && sp.bs) || { hp: 70, atk: 70, def: 70, spa: 70, spd: 70, spe: 70 };
     const bst = (Number(bs.hp) || 0) + (Number(bs.atk) || 0) + (Number(bs.def) || 0) + (Number(bs.spa) || 0) + (Number(bs.spd) || 0) + (Number(bs.spe) || 0);
 
@@ -1039,7 +1122,7 @@
     const sid = normId(speciesId);
     if (!sid) return null;
     const spEntry = dex[sid] || null;
-    const baseId = (spEntry && spEntry.forme && /^Mega/i.test(spEntry.forme) && spEntry.base && dex[spEntry.base])
+    const baseId = (spEntry && isMegaForme(spEntry.forme) && spEntry.base && dex[spEntry.base])
       ? normId(spEntry.base)
       : sid;
     const spreadsMap = battleMode === 'singles' ? data.singlesSpreads : data.doublesSpreads;
@@ -1096,7 +1179,7 @@
       }
     }
 
-    const isMega = Boolean(spEntry && spEntry.forme && /^Mega/i.test(spEntry.forme));
+    const isMega = Boolean(spEntry && isMegaForme(spEntry.forme));
     const reqMegaItemId = (isMega && spEntry && spEntry.reqItem) ? normId(spEntry.reqItem) : '';
     const seedMap = (typeof SEED_TERRAIN_MAP !== 'undefined' && SEED_TERRAIN_MAP) ? SEED_TERRAIN_MAP : {};
     const limit = Math.max(1, Math.min(LIVE_RANKED_ITEM_LIMIT, Number(opts.limit) || LIVE_RANKED_ITEM_LIMIT));
@@ -1842,6 +1925,7 @@
         itemEntry: resolved.itemEntry,
         itemId,
         baseAbil: resolved.baseAbil,
+        baseAbilId,
         shownAbil: resolved.shownAbil,
         shownAbilId,
         includeModifiers,
@@ -2481,7 +2565,7 @@
     if (!spEntry) return false;
     if (!db || !db.species) return true;
     if (db.species[spEntry.id] && db.species[spEntry.id].champions) return true;
-    if (spEntry.forme && /^Mega/i.test(spEntry.forme)) {
+    if (isMegaForme(spEntry.forme)) {
       const reqId = normId(spEntry.reqItem);
       return Boolean(reqId && db.items && db.items[reqId] && db.items[reqId].champions);
     }
@@ -2500,7 +2584,7 @@
     if (db.species[spEntry.id] && db.species[spEntry.id].learnset && db.species[spEntry.id].learnset.length) {
       return db.species[spEntry.id].learnset;
     }
-    if (spEntry.forme && /^Mega/i.test(spEntry.forme) && spEntry.reqItem) {
+    if (isMegaForme(spEntry.forme) && spEntry.reqItem) {
       const it = getItems()[normId(spEntry.reqItem)];
       if (it && it.mega) {
         for (const [baseName, megaName] of Object.entries(it.mega)) {
@@ -2532,7 +2616,7 @@
     for (const s of active) {
       const num = s.baseSp.num;
       if (num) numCounts.set(num, (numCounts.get(num) || 0) + 1);
-      const isMegaHolder = Boolean((s.itemEntry && s.itemEntry.mega) || (s.baseSp && s.baseSp.forme && /^Mega/i.test(s.baseSp.forme)));
+      const isMegaHolder = Boolean((s.itemEntry && s.itemEntry.mega) || (s.baseSp && isMegaForme(s.baseSp.forme)));
       if (s.itemId) {
         itemCounts.set(s.itemId, (itemCounts.get(s.itemId) || 0) + 1);
       }
@@ -3112,7 +3196,7 @@
       : null;
     const rankedSpreadsMap = rankedData ? (battleMode === 'singles' ? rankedData.singlesSpreads : rankedData.doublesSpreads) : null;
     const rankedBaseToSp = rankedData ? (battleMode === 'singles' ? rankedData.singlesBaseToSpecies : rankedData.doublesBaseToSpecies) : null;
-    const isMegaSp = Boolean(spEntry.forme && /^Mega/i.test(spEntry.forme));
+    const isMegaSp = Boolean(isMegaForme(spEntry.forme));
     const spBaseId = (isMegaSp && spEntry.base && dex[spEntry.base]) ? normId(spEntry.base) : spEntry.id;
     const dominantRankedSid = (rankedBaseToSp && rankedBaseToSp[spBaseId]) || '';
     const isExactRankedForm = dominantRankedSid
@@ -3313,10 +3397,10 @@
     for (const sp of Object.values(dex)) {
       if (!sp || !sp.id) continue;
       if (excludedMatcher && excludedMatcher.isExcluded(sp)) continue;
-      if (sp.forme && !/^Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
+      if (sp.forme && !/(?:^|-)Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
         if (['Gmax', 'Totem', 'Busted', 'School', 'Bond'].some(tag => sp.forme.includes(tag))) continue;
       }
-      const isMega = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+      const isMega = Boolean(isMegaForme(sp.forme));
       if (!includeMega && isMega) continue;
       if (champOnly && db && !isChampionsSpecies(sp, db)) continue;
 
@@ -3415,7 +3499,7 @@
     const sim = opts.simStats || getCachedSimMetaStats();
     const simStat = isSimStatsActiveForMode(mode, sim) ? getSimSpeciesStat(spEntry.id, sim) : null;
     const itemsMap = getItems();
-    const isMega = Boolean(spEntry.forme && /^Mega/i.test(spEntry.forme));
+    const isMega = Boolean(isMegaForme(spEntry.forme));
     const baseId = (isMega && spEntry.base && dex[spEntry.base]) ? spEntry.base : spEntry.id;
     const baseEntry = dex[baseId] || spEntry;
     const rankedHeldItems = (metaSource !== 'sim')
@@ -3924,7 +4008,7 @@
     const tgtAtk = spAdvCalcStat('atk', Number(bs.atk || 80), tgtAtkSp, tgt.nat, tgt.id);
     const itemsMap = getItems();
     const topItemObj = topItemId ? itemsMap[topItemId] : null;
-    const hasRemovableItem = Boolean(topItemId && !(topItemObj && topItemObj.mega)) || !(sp.forme && /^Mega/i.test(sp.forme));
+    const hasRemovableItem = Boolean(topItemId && !(topItemObj && topItemObj.mega)) || !(isMegaForme(sp.forme));
     return {
       ...tgt,
       effectiveAbId,
@@ -3938,7 +4022,7 @@
     };
   }
 
-  function evalAttackerMoveDamageVsTarget(attackerInfo, mv, targetDef, matchupField, battleMode = 'doubles') {
+  function evalAttackerMoveDamageVsTarget(attackerInfo, mv, targetDef, matchupField, battleMode = 'doubles', opts = {}) {
     if (!attackerInfo || !mv || mv.cat === 'Status' || !targetDef) return null;
     const mid = normId(mv.id || mv.name);
     const incMod = attackerInfo.includeModifiers !== false;
@@ -3963,6 +4047,7 @@
     const attackerGrounded = isSlotGrounded(types, ab, it);
     const targetGrounded = isSlotGrounded(targetDef.types || ['Normal'], targetDef.effectiveAbId || '', targetDef.topItemId || '');
     const hasMoldBreaker = ab === 'moldbreaker' || ab === 'teravolt' || ab === 'turboblaze';
+    const targetIsCommander = Boolean(opts.targetIsCommander || targetDef.isCommanderTarget);
 
     let mtype = mv.type || 'Normal';
     const cat = mv.cat;
@@ -3971,10 +4056,14 @@
     let isSpread = isDoubles && SP_ADV_SPREAD_MOVES.has(mid);
     const usesDef = mid === 'bodypress';
     const isFoulPlay = mid === 'foulplay';
+    const isCrit = CRIT_GUARANTEED_MOVES.has(mid);
+    const ignoreDefStages = IGNORE_DEF_STAGE_MOVES.has(mid) || ab === 'unaware';
+    const hasStatusOrb = ORB_STATUS_ITEMS.has(it);
 
     if ((mid === 'heavyslam' || mid === 'heatcrash') && bp === 0) bp = 100;
     else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
-    else if (mid === 'eruption' || mid === 'waterspout') bp = 150;
+    else if (mid === 'eruption' || mid === 'waterspout' || mid === 'dragonenergy') bp = 150;
+    else if (mid === 'facade' && hasStatusOrb) bp = 140;
     else if (mid === 'weatherball') {
       if (hasSun) { mtype = 'Fire'; bp = 100; }
       else if (hasRain) { mtype = 'Water'; bp = 100; }
@@ -3989,7 +4078,7 @@
     } else if (mid === 'dualwingbeat') bp = 80;
     else if (mid === 'dragondarts') bp = isDoubles ? 50 : 100;
     else if (mid === 'tripleaxel') bp = 120;
-    else if (mid === 'surgingstrikes') { bp = 75; extra *= 1.5; }
+    else if (mid === 'surgingstrikes') bp = 75;
     else if (['iciclespear', 'rockblast', 'bulletseed', 'scaleshot', 'pinmissile', 'watershuriken'].includes(mid)) {
       bp = (it === 'loadeddice' || ab === 'skilllink') ? 100 : 75;
     } else if (mid === 'populationbomb') bp = it === 'widelens' ? 180 : 140;
@@ -3999,6 +4088,11 @@
     else if (mid === 'gyroball' || mid === 'electroball') bp = 80;
     else if (mid === 'knockoff' && targetDef.hasRemovableItem) extra *= 1.5;
     if (bp <= 0) return null;
+
+    // Pokémon Champions Reg M-D: Commander Dondozo is sole on-field target for foe-only spread moves (1.0x)
+    if (targetIsCommander && isCommanderSingleTargetSpread(mid, isSpread)) {
+      isSpread = false;
+    }
 
     if (ab === 'normalize' && !NORMALIZE_SKIP_MOVES.has(mid)) {
       mtype = 'Normal'; extra *= 1.2;
@@ -4043,10 +4137,14 @@
 
     if ((ab === 'hugepower' || ab === 'purepower') && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 2.0;
     else if (ab === 'hustle' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
-    else if (ab === 'guts' && it === 'flameorb' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
+    else if (ab === 'toxicboost' && it === 'toxicorb' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 2.0;
+    else if (ab === 'guts' && hasStatusOrb && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
+    else if (ab === 'flareboost' && it === 'flameorb' && cat === 'Special') extra *= 1.5;
     else if (ab === 'orichalcumpulse' && hasSun && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.3333;
     else if (ab === 'hadronengine' && hasElectric && cat === 'Special') extra *= 1.3333;
     else if (ab === 'solarpower' && hasSun && cat === 'Special') extra *= 1.5;
+    else if (ab === 'slowstart' && !opts.hasNeutralizingGas && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 0.5;
+    if (it === 'flameorb' && cat === 'Physical' && ab !== 'guts' && mid !== 'facade' && !isFoulPlay) extra *= 0.5;
 
     if (ab === 'sheerforce' && SP_ADV_SHEER_FORCE_MOVES.has(mid)) extra *= 1.3;
     if (ab === 'technician' && bp <= 60) extra *= 1.5;
@@ -4094,23 +4192,30 @@
       ? (targetDef.atk || 100)
       : (usesDef ? (realStats.def || 80) : (cat === 'Physical' ? (realStats.atk || 80) : (realStats.spa || 80)));
     let defVal = cat === 'Physical' ? targetDef.def : targetDef.spd;
+    const tItem = normId(targetDef.item || targetDef.topItemId || '');
     if (targetDef.item === 'assaultvest' && cat === 'Special') defVal = Math.floor(defVal * 1.5);
     else if (targetDef.item === 'eviolite') defVal = Math.floor(defVal * 1.5);
+    if (tEffAb === 'marvelscale' && ORB_STATUS_ITEMS.has(tItem) && cat === 'Physical') defVal = Math.floor(defVal * 1.5);
     if (hasSand && cat === 'Special' && (targetDef.types || []).includes('Rock')) defVal = Math.floor(defVal * 1.5);
     if (hasSnow && cat === 'Physical' && (targetDef.types || []).includes('Ice')) defVal = Math.floor(defVal * 1.5);
     if (tAb === 'furcoat' && cat === 'Physical') defVal *= 2;
     if (tAb === 'icescales' && cat === 'Special') defVal *= 2;
 
-    let atkStage = 0;
+    let atkStage = Number(opts.atkStageBonus || 0);
+    if (ab === 'specialorder' && cat === 'Special') atkStage += 1;
     if (targetDef.effectiveAbId === 'intimidate' && cat === 'Physical' && !usesDef && !isFoulPlay) {
-      if (ab === 'defiant') atkStage = 1;
-      else if (it !== 'clearamulet' && !THREAT_INTIMIDATE_IMMUNE_ABS.has(ab)) atkStage = -1;
+      if (ab === 'defiant') atkStage += 1;
+      else if (it !== 'clearamulet' && !THREAT_INTIMIDATE_IMMUNE_ABS.has(ab)) atkStage -= 1;
     }
+    if (tEffAb === 'unaware') atkStage = 0;
+
+    let defStage = Number(opts.defStageBonus != null ? opts.defStageBonus : (targetDef.defStage || (targetIsCommander ? 2 : 0)));
+    if (ignoreDefStages) defStage = 0;
 
     const tgtBerryType = (targetDef.item && SP_ADV_RESIST_BERRIES[targetDef.item]) ? SP_ADV_RESIST_BERRIES[targetDef.item] : '';
     const tgtBerryHalve = Boolean(tgtBerryType && tgtBerryType === mtype && mult >= 2);
     const tgtHp = Math.max(1, targetDef.hp || 100);
-    const rolls = spAdvExact16Rolls(atkVal, defVal, bp, isSpread, stab, mult, extra, tgtBerryHalve, atkStage);
+    const rolls = spAdvExact16Rolls(atkVal, defVal, bp, isSpread, stab, mult, extra, tgtBerryHalve, atkStage, defStage, isCrit);
     const ohkoRolls = rolls.filter(d => d >= tgtHp).length;
     const isPrio = isMetaPressurePriorityMove(mv, ab, { activeTerrains: terrains, activeWeathers: weathers });
     return {
@@ -4217,17 +4322,26 @@
         (seedBoost.boostStat === 'spd' && atk.cat === 'Special')
       )
     );
+    const commanderBoost = Boolean(opts.commanderBoost);
+    // Pokémon Champions Reg M-D: foe-only spread moves hit Commander Dondozo at 1.0x single-target damage
+    if (commanderBoost && isCommanderSingleTargetSpread(atk.moveId, isSpread)) {
+      isSpread = false;
+    }
     const realStats = defInfo.realStats || {};
     const defStat = atk.cat === 'Physical'
-      ? Math.floor((realStats.def || 80) * defM * (seedApplies ? 1.5 : 1.0))
-      : Math.floor((realStats.spd || 80) * spdM * (seedApplies ? 1.5 : 1.0));
+      ? Math.floor((realStats.def || 80) * defM)
+      : Math.floor((realStats.spd || 80) * spdM);
     const hp = Math.max(1, realStats.hp || 100);
-    const atkStage = (opts.useIntim && atk.cat === 'Physical') ? -1 : 0;
+    let atkStage = Number(atk.atkStage || 0) + ((opts.useIntim && atk.cat === 'Physical' && !atk.usesDef) ? -1 : 0);
+    if (defAbEff === 'unaware') atkStage = 0;
+    let defStage = (seedApplies ? 1 : 0) + (commanderBoost ? 2 : 0);
+    if (atk.ignoreDefStages || IGNORE_DEF_STAGE_MOVES.has(normId(atk.moveId)) || tAb === 'unaware') defStage = 0;
+    const isCrit = Boolean(atk.isCrit || CRIT_GUARANTEED_MOVES.has(normId(atk.moveId)));
     const berryType = SP_ADV_RESIST_BERRIES[itemId] || '';
     const berryHalve = Boolean(berryType === atk.type && mult >= 2);
-    const rolls = spAdvExact16Rolls(atk.offStat, defStat, bp, isSpread, atk.stab, mult, extraFirst, berryHalve, atkStage);
+    const rolls = spAdvExact16Rolls(atk.offStat, defStat, bp, isSpread, atk.stab, mult, extraFirst, berryHalve, atkStage, defStage, isCrit);
     const rollsHit2 = (berryHalve || hasFirstHitHalveAb)
-      ? spAdvExact16Rolls(atk.offStat, defStat, bp, isSpread, atk.stab, mult, extra, false, atkStage)
+      ? spAdvExact16Rolls(atk.offStat, defStat, bp, isSpread, atk.stab, mult, extra, false, atkStage, defStage, isCrit)
       : rolls;
     const ohkoRolls = rolls.filter(d => d >= hp).length;
     const isOhko = ohkoRolls >= 8;
@@ -4251,8 +4365,10 @@
       ohkoPct: Math.round((ohkoRolls / 16) * 1000) / 10,
       isOhko,
       is2Hko,
-      intimidateApplied: atkStage === -1,
-      seedApplied: seedApplies
+      intimidateApplied: Boolean(opts.useIntim && atk.cat === 'Physical' && defAbEff !== 'unaware'),
+      seedApplied: seedApplies,
+      commanderApplied: commanderBoost,
+      spreadSingleApplied: Boolean(commanderBoost && atk.spread && !isSpread)
     };
   }
 
@@ -4519,7 +4635,7 @@
     const slotThreshold = opts.slotThreshold || Math.max(3, Math.ceil(coreTargets.length * 0.25));
     const battleMode = normalizeBattleMode(opts.battleMode || (coreTargets[0] && coreTargets[0].battleMode) || 'doubles');
     const candProf = opts.candRankedProfile || null;
-    const isMegaCand = Boolean(spEntry.forme && /^Mega/i.test(spEntry.forme));
+    const isMegaCand = Boolean(isMegaForme(spEntry.forme));
     const candItemId = normId(opts.candItemId || (isMegaCand && spEntry.reqItem) || (candProf && candProf.topItemId) || '');
 
     let candStats = opts.candStats || null;
@@ -4685,12 +4801,13 @@
       : resolveTargetEffectiveAbility(sp, '');
     const targetItemId = normId((threatMeta && threatMeta.targetItemId) || '');
 
+    const partyHasGas = active.some(s => s.shownAbilId === 'neutralizinggas');
     const outspeedSlots = active.filter(s => {
-      const effSpe = s.itemId === 'choicescarf' ? Math.floor((s.realStats.spe || 0) * 1.5) : (s.realStats.spe || 0);
+      const effSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, s.shownAbilId, { hasNeutralizingGas: partyHasGas });
       return effSpe > threatSpe;
     });
     const speedTieSlots = active.filter(s => {
-      const effSpe = s.itemId === 'choicescarf' ? Math.floor((s.realStats.spe || 0) * 1.5) : (s.realStats.spe || 0);
+      const effSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, s.shownAbilId, { hasNeutralizingGas: partyHasGas });
       return effSpe === threatSpe;
     });
 
@@ -4857,7 +4974,8 @@
 
     if ((mid === 'heavyslam' || mid === 'heatcrash') && bp === 0) bp = 100;
     else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
-    else if (mid === 'eruption' || mid === 'waterspout') bp = 150;
+    else if (mid === 'eruption' || mid === 'waterspout' || mid === 'dragonenergy') bp = 150;
+    else if (mid === 'facade' && ORB_STATUS_ITEMS.has(topItemId)) bp = 140;
     else if (mid === 'weatherball') {
       if (hasAb('drought') || hasAb('orichalcumpulse') || hasAb('megasol')) { mtype = 'Fire'; bp = 100; }
       else if (hasAb('drizzle')) { mtype = 'Water'; bp = 100; }
@@ -4872,12 +4990,15 @@
     else if (mid === 'tripleaxel') bp = 120;
     else if (mid === 'doubleironbash') bp = 120;
     else if (mid === 'bonemerang') bp = 100;
-    else if (mid === 'surgingstrikes') { bp = 75; extra *= 1.5; }
+    else if (mid === 'surgingstrikes') bp = 75;
     else if (['iciclespear', 'rockblast', 'bulletseed', 'scaleshot', 'pinmissile'].includes(mid)) {
       bp = topItemId === 'loadeddice' ? 100 : 75;
     } else if (mid === 'populationbomb') bp = topItemId === 'widelens' ? 180 : 140;
     else if (mid === 'lastrespects') bp = 100;
     if (bp <= 0) return null;
+
+    const isCrit = CRIT_GUARANTEED_MOVES.has(mid);
+    const ignoreDefStages = IGNORE_DEF_STAGE_MOVES.has(mid);
 
     if (hasAb('normalize') && !NORMALIZE_SKIP_MOVES.has(mid)) {
       mtype = 'Normal'; extra *= 1.2; tag = 'normalize';
@@ -4895,6 +5016,11 @@
     if (isAdaptStab && !tag) tag = 'adaptability';
 
     if ((hasAb('hugepower') || hasAb('purepower')) && cat === 'Physical' && !usesDef) { extra *= 2.0; tag = 'hugepower'; }
+    if (hasAb('toxicboost') && topItemId === 'toxicorb' && cat === 'Physical' && !usesDef) { extra *= 2.0; tag = 'toxicboost'; }
+    else if (hasAb('guts') && ORB_STATUS_ITEMS.has(topItemId) && cat === 'Physical' && !usesDef) { extra *= 1.5; tag = 'guts'; }
+    else if (hasAb('flareboost') && topItemId === 'flameorb' && cat === 'Special') { extra *= 1.5; tag = 'flareboost'; }
+    if (topItemId === 'flameorb' && cat === 'Physical' && !hasAb('guts') && mid !== 'facade') extra *= 0.5;
+    if (hasAb('slowstart') && cat === 'Physical' && !usesDef) { extra *= 0.5; tag = tag || 'slowstart'; }
     if (hasAb('sheerforce') && SP_ADV_SHEER_FORCE_MOVES.has(mid)) { extra *= 1.3; tag = 'sheerforce'; }
     if (hasAb('toughclaws') && cat === 'Physical' && !SP_ADV_NON_CONTACT_PHYS.has(mid) && !isSpread) { extra *= 1.3; tag = 'toughclaws'; }
     if (hasAb('megalauncher') && SP_ADV_PULSE_MOVES.has(mid)) extra *= 1.5;
@@ -4902,6 +5028,8 @@
     if (hasAb('sharpness') && SP_ADV_SLICING_MOVES.has(mid)) extra *= 1.5;
     if (hasAb('technician') && bp <= 60) extra *= 1.5;
     if (hasAb('punkrock') && SP_ADV_SOUND_MOVES.has(mid)) extra *= 1.3;
+    if (hasAb('transistor') && mtype === 'Electric') { extra *= 1.3; tag = tag || 'transistor'; }
+    if (hasAb('dragonsmaw') && mtype === 'Dragon') { extra *= 1.5; tag = tag || 'dragonsmaw'; }
     if (hasAb('waterbubble') && mtype === 'Water') extra *= 2.0;
     let terrainBoosted = '';
     if ((hasAb('drought') || hasAb('orichalcumpulse') || hasAb('megasol')) && (mtype === 'Fire' || mid === 'hydrosteam')) { extra *= 1.5; tag = tag || 'sun'; }
@@ -4913,6 +5041,15 @@
     if ((hasAb('electricsurge') || hasAb('hadronengine')) && mtype === 'Electric') { extra *= 1.3; tag = tag || 'eterrain'; terrainBoosted = 'electric'; }
     if (hasAb('hadronengine') && cat === 'Special') { extra *= 1.3333; }
     if (mid === 'risingvoltage' && (hasAb('electricsurge') || hasAb('hadronengine'))) { bp = 140; }
+
+    let atkStage = Number(opts.commanderStage || 0);
+    if (hasAb('specialorder') && cat === 'Special') {
+      atkStage += 1;
+      if (!tag) tag = 'specialorder';
+    }
+    if (opts.commanderStage > 0) {
+      tag = 'commander';
+    }
 
     if (allowItemBoost) {
       if (topItemId === 'lifeorb') {
@@ -4964,6 +5101,10 @@
       spread: isSpread,
       stab,
       extra,
+      atkStage,
+      isCrit,
+      ignoreDefStages,
+      usesDef,
       contact: cat === 'Physical' && !SP_ADV_NON_CONTACT_PHYS.has(mid) && !isSpread,
       baseOff,
       spOff,
@@ -4975,7 +5116,7 @@
     };
   }
 
-  function buildThreatAttackKit(threatSp, threatInfo, battleMode, movesMap) {
+  function buildThreatAttackKit(threatSp, threatInfo, battleMode, movesMap, kitOpts = {}) {
     const isDoubles = battleMode === 'doubles';
     const bs = (threatSp && threatSp.bs) || { hp: 80, atk: 80, def: 80, spa: 80, spd: 80, spe: 80 };
     const spTypes = (threatSp && threatSp.types) || ['Normal'];
@@ -4984,6 +5125,7 @@
       : '';
     const simMoves = (threatInfo && Array.isArray(threatInfo.simTopMoves)) ? threatInfo.simTopMoves : [];
     const useRankedSpread = Boolean(threatInfo && Array.isArray(threatInfo.rankedTopSp) && threatInfo.rankedTopSp.length >= 6);
+    const commanderStage = Number(kitOpts && kitOpts.commanderStage) || 0;
     const kit = [];
     const seenMoveIds = new Set();
 
@@ -5000,7 +5142,8 @@
           topAbId: threatInfo.rankedTopAbId || '',
           speTier: threatInfo.speTier,
           rankedTopSp: threatInfo.rankedTopSp,
-          rankedTopNature: threatInfo.rankedTopNature
+          rankedTopNature: threatInfo.rankedTopNature,
+          commanderStage
         });
         if (!entry) continue;
         seenMoveIds.add(mid);
@@ -5013,6 +5156,7 @@
     if (!useRankedSpread || !kit.length) {
       for (const b of SP_ADV_ATTACK_BENCHMARKS) {
         if (b.speciesId === threatSp.id && !seenMoveIds.has(b.moveId)) {
+          if (commanderStage === 0 && b.atkStage && b.tag === 'commander') continue;
           seenMoveIds.add(b.moveId);
           const mvEntry = movesMap[b.moveId] || { id: b.moveId, name: b.moveId, type: b.type };
           const statK = b.cat === 'Physical' ? 'atk' : 'spa';
@@ -5036,10 +5180,13 @@
             spread: Boolean(isDoubles && b.spread),
             stab: b.stab,
             extra: b.extra,
+            atkStage: commanderStage || Number(b.atkStage || 0),
+            isCrit: Boolean(b.isCrit || CRIT_GUARANTEED_MOVES.has(b.moveId)),
+            ignoreDefStages: Boolean(b.ignoreDefStages || IGNORE_DEF_STAGE_MOVES.has(b.moveId)),
             contact: Boolean(b.contact),
             offStat: Math.floor((b.baseOff + spOff + 20) * nat),
             atkSpreadTag,
-            tag: b.tag || ''
+            tag: commanderStage > 0 ? 'commander' : (b.tag || '')
           });
         }
       }
@@ -5054,7 +5201,8 @@
         const entry = synthesizeRankedMoveAttack(threatSp, mid, mv, {
           battleMode,
           topItemId,
-          speTier: threatInfo && threatInfo.speTier
+          speTier: threatInfo && threatInfo.speTier,
+          commanderStage
         });
         if (!entry) continue;
         seenMoveIds.add(mid);
@@ -5090,30 +5238,35 @@
           spread: false,
           stab: 1.5,
           extra: 1.0,
+          atkStage: commanderStage,
           contact: isPhys,
           offStat,
           atkSpreadTag,
-          tag: ''
+          tag: commanderStage > 0 ? 'commander' : ''
         });
       }
     }
     return kit;
   }
 
-  function evalThreatDamageAgainstParty(active, threatSp, threatInfo, battleMode, teamContext, movesMap) {
+  function evalThreatDamageAgainstParty(active, threatSp, threatInfo, battleMode, teamContext, movesMap, evalOpts = {}) {
     if (!active || !active.length || !threatSp) return null;
     const isDoubles = battleMode === 'doubles';
-    const kit = buildThreatAttackKit(threatSp, threatInfo, battleMode, movesMap);
+    const threatCommanderStage = Number(evalOpts && evalOpts.commanderStage) || 0;
+    const kit = buildThreatAttackKit(threatSp, threatInfo, battleMode, movesMap, { commanderStage: threatCommanderStage });
     if (!kit.length) return null;
 
     const abIds = (threatSp.ab || []).map(a => normId(a));
     const blocksIntimidate = abIds.length > 0 && abIds.every(a => THREAT_INTIMIDATE_IMMUNE_ABS.has(a));
     const partyHasIntimidate = !blocksIntimidate && active.some(s => s.shownAbilId === 'intimidate');
+    const partyHasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
+    const partyCommanderInfo = detectPartyCommanderInfo(active, battleMode);
     const targetEffAb = resolveTargetEffectiveAbility(threatSp, (threatInfo && threatInfo.rankedTopAbId) || '');
     const targetTopItemId = (threatInfo && Array.isArray(threatInfo.simTopItems) && threatInfo.simTopItems[0])
       ? normId(threatInfo.simTopItems[0].id || threatInfo.simTopItems[0].name)
       : '';
-    const threatSpe = calcThreatLv50Speed((threatSp.bs && threatSp.bs.spe) || 50, (threatInfo && threatInfo.speTier) || 'max+');
+    const baseThreatSpe = calcThreatLv50Speed((threatSp.bs && threatSp.bs.spe) || 50, (threatInfo && threatInfo.speTier) || 'max+');
+    const threatSpe = threatCommanderStage > 0 ? Math.floor(baseThreatSpe * ((2 + threatCommanderStage) / 2)) : baseThreatSpe;
     const targetMeta = {
       effectiveAbId: targetEffAb,
       types: threatSp.types || ['Normal'],
@@ -5140,32 +5293,36 @@
 
     const slotResults = [];
     for (const s of active) {
-      const slotEffSpe = s.itemId === 'choicescarf' ? Math.floor((s.realStats.spe || 0) * 1.5) : (s.realStats.spe || 0);
+      const slotEffSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, s.shownAbilId, { hasNeutralizingGas: partyHasNeutralizingGas });
       const matchupField = resolveMatchupField(s.shownAbilId || '', slotEffSpe, targetEffAb, threatSpe, enrichedTeamCtx);
       const slotTerrains = new Set(matchupField.effectiveTerrains);
       const seedBoost = getActiveSeedBoost(s.itemId, slotTerrains);
+      const isAllyCommanderDozo = Boolean(partyCommanderInfo && partyCommanderInfo.dondozoSlotIndex === s.slotIndex);
       const defInfo = {
         spEntry: s.activeSp,
         abId: s.shownAbilId || '',
         itemId: s.itemId || '',
         realStats: s.realStats || {}
       };
-      const evalSlotKit = (useIntim, seed) => kit
-        .map(atk => evalThreatMoveVsDefender(defInfo, atk, targetMeta, matchupField, { useIntim, seedBoost: seed, isDoubles }))
+      const evalSlotKit = (useIntim, seed, commanderBoost = false) => kit
+        .map(atk => evalThreatMoveVsDefender(defInfo, atk, targetMeta, matchupField, { useIntim, seedBoost: seed, commanderBoost, isDoubles }))
         .filter(Boolean);
 
-      const rawHits = evalSlotKit(false, null);
+      const rawHits = evalSlotKit(false, null, false);
       const worstRaw = pickWorst(rawHits);
       const worstSeRaw = pickWorst(rawHits.filter(r => r.rawTypeMult >= 2));
-      const intimHits = partyHasIntimidate ? evalSlotKit(true, null) : [];
+      const intimHits = partyHasIntimidate ? evalSlotKit(true, null, false) : [];
       const worstIntim = partyHasIntimidate ? pickWorst(intimHits) : null;
       const worstSeIntim = partyHasIntimidate ? pickWorst(intimHits.filter(r => r.rawTypeMult >= 2)) : null;
-      const seedHits = seedBoost ? evalSlotKit(false, seedBoost) : [];
+      const seedHits = seedBoost ? evalSlotKit(false, seedBoost, false) : [];
       const worstSeed = seedBoost ? pickWorst(seedHits) : null;
       const worstSeSeed = seedBoost ? pickWorst(seedHits.filter(r => r.rawTypeMult >= 2)) : null;
-      const seedIntimHits = (seedBoost && partyHasIntimidate) ? evalSlotKit(true, seedBoost) : [];
+      const seedIntimHits = (seedBoost && partyHasIntimidate) ? evalSlotKit(true, seedBoost, false) : [];
       const worstSeedIntim = (seedBoost && partyHasIntimidate) ? pickWorst(seedIntimHits) : null;
       const worstSeSeedIntim = (seedBoost && partyHasIntimidate) ? pickWorst(seedIntimHits.filter(r => r.rawTypeMult >= 2)) : null;
+      const cmdHits = isAllyCommanderDozo ? evalSlotKit(false, null, true) : [];
+      const worstCommander = isAllyCommanderDozo ? pickWorst(cmdHits) : null;
+      const worstSeCommander = isAllyCommanderDozo ? pickWorst(cmdHits.filter(r => r.rawTypeMult >= 2)) : null;
 
       const isFocusSash = s.itemId === 'focussash';
       const isSelfIntimidate = s.shownAbilId === 'intimidate';
@@ -5173,6 +5330,7 @@
       const intimOhko = worstIntim ? worstIntim.ohkoRolls : rawOhko;
       const seedOhko = worstSeed ? worstSeed.ohkoRolls : rawOhko;
       const seedIntimOhko = worstSeedIntim ? worstSeedIntim.ohkoRolls : Math.min(intimOhko, seedOhko);
+      const cmdOhko = worstCommander ? worstCommander.ohkoRolls : rawOhko;
       const intimFlipsSurvival = Boolean(
         partyHasIntimidate && worstRaw && worstIntim && rawOhko > 0 && intimOhko === 0
       );
@@ -5188,6 +5346,12 @@
       const seedIntimFlipsSurvival = Boolean(
         seedBoost && partyHasIntimidate && worstRaw && worstSeedIntim && rawOhko > 0 && !intimFlipsSurvival && !seedFlipsSurvival && seedIntimOhko === 0
       );
+      const commanderFlipsSurvival = Boolean(
+        isAllyCommanderDozo && worstRaw && worstCommander && rawOhko > 0 && cmdOhko === 0
+      );
+      const commanderReducesDmg = Boolean(
+        isAllyCommanderDozo && worstRaw && worstCommander && worstCommander.maxPct < worstRaw.maxPct - 0.5
+      );
       let status = 'safeSurvive';
       if (!worstRaw) status = 'immune';
       else if (rawOhko === 16) status = 'ohko';
@@ -5201,19 +5365,24 @@
         isFocusSash,
         isSelfIntimidate,
         seedBoost,
+        isAllyCommanderDozo,
         worstRaw,
         worstIntim,
         worstSeed,
         worstSeedIntim,
+        worstCommander,
         worstSeRaw,
         worstSeIntim,
         worstSeSeed,
         worstSeSeedIntim,
+        worstSeCommander,
         intimFlipsSurvival,
         intimReducesDmg,
         seedFlipsSurvival,
         seedReducesDmg,
         seedIntimFlipsSurvival,
+        commanderFlipsSurvival,
+        commanderReducesDmg,
         status
       });
     }
@@ -5230,6 +5399,9 @@
     const seedSavedSlots = slotResults
       .filter(x => x.seedFlipsSurvival)
       .sort((a, b) => (a.worstSeed.maxPct - b.worstSeed.maxPct));
+    const commanderSavedSlots = slotResults
+      .filter(x => x.commanderFlipsSurvival)
+      .sort((a, b) => (a.worstCommander.maxPct - b.worstCommander.maxPct));
     const surviveSlots = slotResults
       .filter(x => x.status === 'closeSurvive' || x.status === 'safeSurvive' || x.status === 'immune')
       .sort((a, b) => ((a.worstRaw ? a.worstRaw.maxPct : 0) - (b.worstRaw ? b.worstRaw.maxPct : 0)));
@@ -5238,11 +5410,13 @@
       kitMoves: kit,
       partyHasIntimidate,
       blocksIntimidate,
+      threatCommanderStage,
       slotResults,
       ohkoSlots,
       rollOhkoSlots,
       intimSavedSlots,
       seedSavedSlots,
+      commanderSavedSlots,
       surviveSlots
     };
   }
@@ -5544,6 +5718,80 @@
         (a.effMaxPct - b.effMaxPct)
       );
 
+      let commanderScenario = null;
+      if (battleMode === 'doubles' && sp.id === 'dondozo') {
+        const cmdThreatSpe = (evalRes.threatSpe || 0) * 2;
+        const partyHasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
+        const cmdOutspeedSlots = active.filter(s => getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, s.shownAbilId, { hasNeutralizingGas: partyHasNeutralizingGas }) > cmdThreatSpe);
+        const cmdPartyDamage = evalThreatDamageAgainstParty(
+          active,
+          sp,
+          {
+            speTier,
+            simTopMoves,
+            simTopItems,
+            fromRanked: isFromRanked,
+            rankedTopSp: resolvedTopSp,
+            rankedTopNature: resolvedTopNature,
+            rankedTopItemPct: resolvedTopItemPct,
+            rankedTopAbId: resolvedTopAbId
+          },
+          battleMode,
+          teamContext,
+          movesMap,
+          { commanderStage: 2 }
+        );
+        const cmdTargetDef = targetDef ? { ...targetDef, defStage: 2, isCommanderTarget: true } : null;
+        const cmdStrongHits = [];
+        for (const s of active) {
+          if (!s || !s.moves || !s.moves.length) continue;
+          const incMod = s.includeModifiers !== false;
+          const ab = incMod ? normId(s.shownAbilId) : '';
+          const slotEffSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, ab, { hasNeutralizingGas: partyHasNeutralizingGas });
+          const matchupField = resolveMatchupField(ab, slotEffSpe, resolvedEffAbId, cmdThreatSpe, teamContext);
+          const attackerInfo = {
+            spEntry: s.activeSp,
+            abId: ab,
+            itemId: s.itemId || '',
+            realStats: s.realStats || {},
+            includeModifiers: incMod
+          };
+          let bestHit = null;
+          for (const candMv of s.moves) {
+            if (!candMv || candMv.cat === 'Status') continue;
+            const dmgEval = cmdTargetDef
+              ? evalAttackerMoveDamageVsTarget(attackerInfo, candMv, cmdTargetDef, matchupField, battleMode, { targetIsCommander: true, hasNeutralizingGas: partyHasNeutralizingGas })
+              : null;
+            if (!dmgEval) continue;
+            if (!bestHit || dmgEval.ohkoRolls > bestHit.ohkoRolls || (dmgEval.ohkoRolls === bestHit.ohkoRolls && dmgEval.maxPct > bestHit.maxPct)) {
+              bestHit = dmgEval;
+            }
+          }
+          if (bestHit && bestHit.maxPct >= 30) {
+            cmdStrongHits.push({
+              slot: s,
+              slotIndex: s.slotIndex,
+              speciesEntry: s.activeSp,
+              move: bestHit.mv,
+              mult: bestHit.mult,
+              minPct: bestHit.minPct,
+              maxPct: bestHit.maxPct,
+              ohkoRolls: bestHit.ohkoRolls,
+              canOhko: bestHit.canOhko,
+              ignoresBoosts: Boolean(ab === 'unaware' || IGNORE_DEF_STAGE_MOVES.has(bestHit.mid) || CRIT_GUARANTEED_MOVES.has(bestHit.mid)),
+              spreadSingle: Boolean(isCommanderSingleTargetSpread(bestHit.mid, SP_ADV_SPREAD_MOVES.has(bestHit.mid)))
+            });
+          }
+        }
+        cmdStrongHits.sort((a, b) => (b.ohkoRolls - a.ohkoRolls) || (b.maxPct - a.maxPct));
+        commanderScenario = {
+          threatSpe: cmdThreatSpe,
+          outspeedSlots: cmdOutspeedSlots,
+          partyDamage: cmdPartyDamage,
+          bestHits: cmdStrongHits.slice(0, 6)
+        };
+      }
+
       const resolvedRankedRank = isFromRanked
         ? (cfg.rankedRank || (rankedEntry && rankedEntry.rank) || (threatRankedProf && threatRankedProf.rank) || null)
         : (threatRankedProf && threatRankedProf.rank ? threatRankedProf.rank : null);
@@ -5608,6 +5856,7 @@
         simTopPartners,
         simBestForms: [],
         partyDamage,
+        commanderScenario,
         strongSlots,
         hasStrongAnswer: strongSlots.length > 0,
         ...evalRes,
@@ -5849,7 +6098,7 @@
 
     for (const sp of Object.values(dex)) {
       if (!sp || !sp.id || !sp.bs) continue;
-      if (sp.forme && !/^Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
+      if (sp.forme && !/(?:^|-)Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
         if (['Gmax', 'Totem', 'Busted', 'School', 'Bond'].some(tag => sp.forme.includes(tag))) continue;
       }
       if (!isChampionsSpecies(sp, activeDb)) continue;
@@ -5921,7 +6170,7 @@
       const spe = Number(sp.bs.spe) || 0;
       const maxOffense = Math.max(atk, spa);
       const bst = (Number(sp.bs.hp) || 0) + atk + (Number(sp.bs.def) || 0) + spa + (Number(sp.bs.spd) || 0) + spe;
-      const isMega = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+      const isMega = Boolean(isMegaForme(sp.forme));
       const topKillerCov = killerCovMoves.slice(0, 3);
       const covTypes = simKitUncovered && simAtkTypes.length ? [...simAtkTypes] : [...stabTypes];
       for (const kc of killerCovMoves.slice(0, 2)) {
@@ -6166,14 +6415,40 @@
     return true;
   }
 
-  function calcEffectiveMaxOffense(realStats, abilId, itemId, spTypes, moves, activeTerrains) {
+  function calcEffectiveMaxOffense(realStats, abilId, itemId, spTypes, moves, activeTerrains, opts = {}) {
     let effAtk = (abilId === 'hugepower' || abilId === 'purepower')
       ? (realStats.atk || 0) * 2
       : (realStats.atk || 0);
     let effSpa = realStats.spa || 0;
 
+    if (abilId === 'toxicboost' && itemId === 'toxicorb') effAtk = Math.floor(effAtk * 2.0);
+    else if (abilId === 'guts' && ORB_STATUS_ITEMS.has(itemId)) effAtk = Math.floor(effAtk * 1.5);
+    else if (abilId === 'slowstart' && !opts.hasNeutralizingGas) effAtk = Math.floor(effAtk * 0.5);
+    if (abilId === 'flareboost' && itemId === 'flameorb') effSpa = Math.floor(effSpa * 1.5);
+    if (abilId === 'specialorder') effSpa = Math.floor(effSpa * 1.5);
+    if (itemId === 'choiceband') effAtk = Math.floor(effAtk * 1.5);
+    if (itemId === 'choicespecs') effSpa = Math.floor(effSpa * 1.5);
+    if (opts.commanderBoost) {
+      effAtk = effAtk * 2;
+      effSpa = effSpa * 2;
+    }
+
     if (abilId === 'hadronengine' && activeTerrains && activeTerrains.has('electric')) {
       effSpa = Math.floor(effSpa * 1.3333);
+    }
+    if (abilId === 'transistor' || abilId === 'dragonsmaw') {
+      const targetTp = abilId === 'transistor' ? 'Electric' : 'Dragon';
+      const mult = abilId === 'transistor' ? 1.3 : 1.5;
+      let hasPhys = false;
+      let hasSpec = false;
+      for (const mv of (moves || [])) {
+        if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 50) continue;
+        if (resolveMoveEffectiveType(mv, abilId, null, true) !== targetTp) continue;
+        if (mv.cat === 'Physical') hasPhys = true;
+        else if (mv.cat === 'Special') hasSpec = true;
+      }
+      if (hasPhys) effAtk = Math.floor(effAtk * mult);
+      if (hasSpec) effSpa = Math.floor(effSpa * mult);
     }
     if (abilId === 'adaptability' && Array.isArray(spTypes) && spTypes.length) {
       let hasStabPhys = false;
@@ -6229,6 +6504,7 @@
       sd = Math.floor(sd * 1.5);
     }
     if (itemId === 'assaultvest') sd = Math.floor(sd * 1.5);
+    if (abilId === 'marvelscale' && ORB_STATUS_ITEMS.has(itemId)) d = Math.floor(d * 1.5);
     if (abilId === 'furcoat') d *= 2;
     else if (abilId === 'fluffy') d = Math.floor(d * 1.5);
     if (abilId === 'icescales') sd *= 2;
@@ -6283,6 +6559,8 @@
     const activeCount = active.length;
     const requiredMin = activeCount >= 5 ? 2 : (activeCount >= 3 ? 1 : 0);
     const activeTerrains = collectActiveTeamTerrains(active);
+    const hasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
+    const cmdInfo = detectPartyCommanderInfo(active, 'doubles');
     const highPowerSlots = [];
     const fieldBoostedSlots = [];
     const offenseMetricsBySlot = {};
@@ -6295,7 +6573,8 @@
         s.itemId,
         (s.activeSp && s.activeSp.types) || [],
         s.moves,
-        activeTerrains
+        activeTerrains,
+        { hasNeutralizingGas, commanderBoost: Boolean(cmdInfo && cmdInfo.dondozoSlotIndex === s.slotIndex) }
       );
       offenseMetricsBySlot[s.slotIndex] = offEval;
       if (offEval.isHighPower) {
@@ -6606,7 +6885,7 @@
         for (const h of holders) {
           const ri = getRankedHeldItemsForSpecies(h.activeSp.id, battleMode, { party: active, excludeSlotIndex: -1, limit: 6 });
           if (!ri) continue;
-          const isMegaSlot = Boolean(h.megaSp || (h.activeSp && h.activeSp.forme && /^Mega/i.test(h.activeSp.forme)));
+          const isMegaSlot = Boolean(h.megaSp || (h.activeSp && isMegaForme(h.activeSp.forme)));
           const cand = ri.items.find(x => x.itemId !== dupItemId && !x.conflictInParty && !x.missingTerrain && (isMegaSlot || !x.isMegaStone));
           if (cand && (!altItem || cand.rank < altItem.rank)) {
             altSlot = h;
@@ -7005,6 +7284,91 @@
       });
     }
 
+    // 3f. Regulation M-D Item & Synergy Audits (Assault Vest + Status, Orbs without synergy, Commander pairing, Slow Start)
+    const ORB_SYNERGY_ABS = new Set(['guts', 'toxicboost', 'flareboost', 'marvelscale', 'quickfeet', 'poisonheal', 'magicguard', 'synchronize', 'immunity', 'waterveil']);
+    const ORB_SYNERGY_MOVES = new Set(['facade', 'trick', 'switcheroo', 'fling', 'psychoshift']);
+    const SLOWSTART_FIX_MOVES = new Set(['doodle', 'skillswap', 'simplebeam', 'worryseed', 'gastroacid', 'entrainment']);
+    const hasGasOrSwapAlly = (slotIdx) => active.some(p =>
+      p.slotIndex !== slotIdx && (
+        p.shownAbilId === 'neutralizinggas' ||
+        (p.moves || []).some(m => m && SLOWSTART_FIX_MOVES.has(m.id))
+      )
+    );
+    const partyCommanderInfo = detectPartyCommanderInfo(active, battleMode);
+    for (const s of active) {
+      if (s.itemId === 'assaultvest') {
+        const blockedStatus = (s.moves || []).filter(m => m && m.cat === 'Status');
+        if (blockedStatus.length) {
+          audits.push({
+            id: `av_status_conflict_${s.slotIndex}`,
+            severity: 'warn',
+            slotIndex: s.slotIndex,
+            involvedMons: [toMonRef(s, { move: blockedStatus[0] })],
+            key: 'auditAssaultVestStatus',
+            params: {
+              slot: s.slotIndex + 1,
+              name: s.activeSp,
+              move: blockedStatus[0],
+              count: blockedStatus.length
+            }
+          });
+        }
+      }
+      if (ORB_STATUS_ITEMS.has(s.itemId)) {
+        const baseAb = normId(s.baseAbilId || s.shownAbilId);
+        const isCommanderSelfKoTech = battleMode === 'doubles' && isTatsugiriSpeciesId((s.baseSp && s.baseSp.id) || s.activeSp.id) && (s.shownAbilId === 'commander' || baseAb === 'commander') && Boolean(partyCommanderInfo);
+        const hasAbSynergy = ORB_SYNERGY_ABS.has(s.shownAbilId) || (s.itemId === 'toxicorb' && s.shownAbilId === 'toxicboost');
+        const hasMoveSynergy = (s.moves || []).some(m => m && ORB_SYNERGY_MOVES.has(m.id));
+        if (!hasAbSynergy && !hasMoveSynergy && !isCommanderSelfKoTech) {
+          audits.push({
+            id: `orb_no_synergy_${s.slotIndex}`,
+            severity: 'warn',
+            slotIndex: s.slotIndex,
+            involvedMons: [toMonRef(s)],
+            key: 'auditOrbNoSynergy',
+            params: {
+              slot: s.slotIndex + 1,
+              name: s.activeSp,
+              item: s.itemEntry || { id: s.itemId, name: s.itemId }
+            }
+          });
+        }
+      }
+      if (s.shownAbilId === 'slowstart' && !hasGasOrSwapAlly(s.slotIndex)) {
+        audits.push({
+          id: `slowstart_no_support_${s.slotIndex}`,
+          severity: 'info',
+          slotIndex: s.slotIndex,
+          involvedMons: [toMonRef(s)],
+          key: 'auditSlowStartNoSupport',
+          params: {
+            slot: s.slotIndex + 1,
+            name: s.activeSp
+          }
+        });
+      }
+    }
+    if (battleMode === 'doubles' && !partyCommanderInfo) {
+      const cmdTatsu = active.find(s => {
+        const baseId = normId((s.baseSp && s.baseSp.id) || (s.activeSp && s.activeSp.id));
+        const baseAb = normId(s.baseAbilId || s.shownAbilId);
+        return isTatsugiriSpeciesId(baseId) && (s.shownAbilId === 'commander' || baseAb === 'commander');
+      });
+      if (cmdTatsu) {
+        audits.push({
+          id: `commander_no_dondozo_${cmdTatsu.slotIndex}`,
+          severity: 'warn',
+          slotIndex: cmdTatsu.slotIndex,
+          involvedMons: [toMonRef(cmdTatsu)],
+          key: 'auditCommanderNoDondozo',
+          params: {
+            slot: cmdTatsu.slotIndex + 1,
+            name: cmdTatsu.activeSp
+          }
+        });
+      }
+    }
+
     // 4b. High-Power (>=180) & Bulky Archtype Deficit Checks
     const prof = statProfile || analyzePartyStatsProfile(active);
     if (prof.lowFirepower) {
@@ -7051,7 +7415,7 @@
     }
 
     // 4d. Multiple Mega Stones / Mega Evolutions Warning (1 Mega per Battle Rule)
-    const megaHolders = active.filter(s => (s.itemEntry && s.itemEntry.mega) || (s.baseSp && s.baseSp.forme && /^Mega/i.test(s.baseSp.forme)));
+    const megaHolders = active.filter(s => (s.itemEntry && s.itemEntry.mega) || (s.baseSp && isMegaForme(s.baseSp.forme)));
     if (megaHolders.length >= 2) {
       const slotEntries = megaHolders.map(s => ({ slot: s.slotIndex + 1, sp: s.activeSp }));
       const isPickedSubset = Boolean(extraOpts && extraOpts.isPickedSubset);
@@ -7520,12 +7884,12 @@
     for (const sp of Object.values(dex)) {
       if (!sp || !sp.id) continue;
       if (excludedMatcher.isExcluded(sp)) continue;
-      if (sp.forme && !/^Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
+      if (sp.forme && !/(?:^|-)Mega|^Alola|^Galar|^Hisui|^Paldea|^Therian|^Wash|^Heat|^Mow|^Frost|^Fan|^Origin/i.test(sp.forme)) {
         if (['Gmax', 'Totem', 'Busted', 'School', 'Bond'].some(tag => sp.forme.includes(tag))) continue;
       }
       if (db && !isChampionsSpecies(sp, db)) continue;
 
-      const isMega = Boolean(sp.forme && /^Mega/i.test(sp.forme));
+      const isMega = Boolean(isMegaForme(sp.forme));
       const { abCandidates, bestAb, bestProfile } = pickBestAbilityForResists(sp, topResistList, includeModifiers, battleMode, metaSource);
       let chosenAbId = bestAb;
       const levAb = abCandidates.find(a => LEVITATING_ABILITIES.has(a));
@@ -8505,7 +8869,7 @@
     'wildboltstorm', 'springtidestorm', 'sludgewave', 'bulldoze', 'brutalswing',
     'paraboliccharge', 'originpulse', 'precipiceblades', 'astralbarrage', 'glacialance',
     'aircutter', 'razorleaf', 'petalblizzard', 'lavaplume', 'glaciate', 'boomburst',
-    'sparklingaria', 'matchagotcha', 'mortalspin', 'strangesteam'
+    'sparklingaria', 'matchagotcha', 'mortalspin', 'strangesteam', 'dragonenergy'
   ]);
 
   const SP_ADV_NON_SCALING_MOVES = new Set([
@@ -8584,7 +8948,12 @@
     { id: 'rillaboom_gg', speciesId: 'rillaboom', moveId: 'woodhammer', baseOff: 125, spOff: 32, nat: 1.1, cat: 'Physical', type: 'Grass', bp: 120, spread: false, stab: 1.5, extra: 1.3, contact: true, tag: 'gterrain' },
     { id: 'torkoal_er', speciesId: 'torkoal', moveId: 'eruption', baseOff: 85, spOff: 32, nat: 1.1, cat: 'Special', type: 'Fire', bp: 150, spread: true, stab: 1.5, extra: 1.8, contact: false, tag: 'sunCharcoal' },
     { id: 'pelipper_wb', speciesId: 'pelipper', moveId: 'weatherball', baseOff: 95, spOff: 32, nat: 1.1, cat: 'Special', type: 'Water', bp: 100, spread: false, stab: 1.5, extra: 1.5, contact: false, tag: 'rain' },
-    { id: 'froslassmega_bl', speciesId: 'froslassmega', moveId: 'blizzard', baseOff: 140, spOff: 32, nat: 1.0, cat: 'Special', type: 'Ice', bp: 110, spread: true, stab: 1.5, extra: 1.0, contact: false, tag: '' }
+    { id: 'froslassmega_bl', speciesId: 'froslassmega', moveId: 'blizzard', baseOff: 140, spOff: 32, nat: 1.0, cat: 'Special', type: 'Ice', bp: 110, spread: true, stab: 1.5, extra: 1.0, contact: false, tag: '' },
+    { id: 'dondozo_wc_cmd', speciesId: 'dondozo', moveId: 'wavecrash', baseOff: 100, spOff: 32, nat: 1.1, cat: 'Physical', type: 'Water', bp: 120, spread: false, stab: 1.5, extra: 1.0, atkStage: 2, contact: true, doublesOnly: true, tag: 'commander' },
+    { id: 'tatsugirimega_dm', speciesId: 'tatsugiricurlymega', moveId: 'dracometeor', baseOff: 135, spOff: 32, nat: 1.1, cat: 'Special', type: 'Dragon', bp: 130, spread: false, stab: 1.5, extra: 1.0, atkStage: 1, contact: false, tag: 'specialorder' },
+    { id: 'heatranmega_hw', speciesId: 'heatranmega', moveId: 'heatwave', baseOff: 175, spOff: 32, nat: 1.1, cat: 'Special', type: 'Fire', bp: 95, spread: true, stab: 1.5, extra: 1.0, contact: false, tag: '' },
+    { id: 'regidrago_de', speciesId: 'regidrago', moveId: 'dragonenergy', baseOff: 100, spOff: 32, nat: 1.1, cat: 'Special', type: 'Dragon', bp: 150, spread: true, stab: 1.5, extra: 1.5, contact: false, tag: 'dragonsmaw' },
+    { id: 'zangoose_fac', speciesId: 'zangoose', moveId: 'facade', baseOff: 115, spOff: 32, nat: 1.0, cat: 'Physical', type: 'Normal', bp: 140, spread: false, stab: 1.5, extra: 2.0, contact: true, tag: 'toxicboost' }
   ];
 
   const SP_ADV_CORE_DEFENSE_STAPLES = [
@@ -8593,19 +8962,20 @@
     'garchompmegaz', 'clefablemega', 'chandeluremega', 'swampertmega', 'metagrossmega',
     'venusaurmega', 'excadrillmega', 'incineroar', 'gholdengo', 'rillaboom',
     'primarina', 'baxcalibur', 'kingambit', 'archaludon', 'volcarona',
-    'torkoal', 'grimmsnarl', 'indeedeef', 'gyarados', 'aegislash', 'sneasler'
+    'torkoal', 'grimmsnarl', 'indeedeef', 'gyarados', 'aegislash', 'sneasler',
+    'dondozo', 'tatsugiricurlymega', 'heatranmega', 'latiosmega', 'regieleki', 'regidrago'
   ];
 
   const SP_ADV_DEF_SIG_ABS = new Set([
     'filter', 'solidrock', 'prismarmor', 'thickfat', 'levitate', 'eelevate', 'eartheater',
     'furcoat', 'icescales', 'multiscale', 'shadowshield', 'fluffy',
-    'purifyingsalt', 'heatproof', 'waterbubble',
+    'purifyingsalt', 'heatproof', 'waterbubble', 'unaware', 'marvelscale',
     'waterabsorb', 'stormdrain', 'dryskin', 'voltabsorb', 'lightningrod',
     'flashfire', 'wellbakedbody', 'sapsipper'
   ]);
   const SP_ADV_STRONG_DEF_ABS = new Set([
     'levitate', 'eelevate', 'eartheater', 'thickfat', 'filter', 'solidrock',
-    'multiscale', 'shadowshield', 'furcoat', 'icescales', 'purifyingsalt', 'waterbubble'
+    'multiscale', 'shadowshield', 'furcoat', 'icescales', 'purifyingsalt', 'waterbubble', 'unaware'
   ]);
   const SP_ADV_TARGET_BULK_MODES = ['meta', 'h2', 'h32', 'hbhd', 'full'];
 
@@ -8713,7 +9083,18 @@
       if (!sid || seen.has(sid) || !dex[sid]) continue;
       seen.add(sid);
       const rs = (mode === 'meta' && metaSource !== 'sim') ? getRankedSpreadForSpecies(sid, normMode) : null;
-      out.push(spAdvSynthesizeDefenseTarget(sid, dex[sid], mode, rs));
+      const tgt = spAdvSynthesizeDefenseTarget(sid, dex[sid], mode, rs);
+      out.push(tgt);
+      // In Doubles (Reg M-D), also evaluate Commander (+2 Def/SpD, foe-only spread = 1.0x) Dondozo
+      if (normMode === 'doubles' && sid === 'dondozo') {
+        out.push({
+          ...tgt,
+          targetKey: 'dondozo_commander',
+          isCommanderTarget: true,
+          defStage: 2,
+          spreadTag: `Cmd+2 ${tgt.spreadTag}`
+        });
+      }
     }
     return out;
   }
@@ -8725,11 +9106,13 @@
     const rankedList = rankedData ? (normMode === 'singles' ? rankedData.singles : rankedData.doubles) : null;
 
     if (!Array.isArray(rankedList) || !rankedList.length) {
-      return SP_ADV_ATTACK_BENCHMARKS.map(b => {
-        const statK = b.cat === 'Physical' ? 'atk' : 'spa';
-        const atkSpreadTag = `${statK === 'spa' ? 'C' : 'A'}${b.spOff}${b.nat > 1 ? '+' : ''}`;
-        return { ...b, atkSpreadTag, fromMetaSpread: false };
-      });
+      return SP_ADV_ATTACK_BENCHMARKS
+        .filter(b => !(b.doublesOnly && normMode !== 'doubles'))
+        .map(b => {
+          const statK = b.cat === 'Physical' ? 'atk' : 'spa';
+          const atkSpreadTag = `${statK === 'spa' ? 'C' : 'A'}${b.spOff}${b.nat > 1 ? '+' : ''}`;
+          return { ...b, atkSpreadTag, fromMetaSpread: false };
+        });
     }
 
     const out = [];
@@ -8750,7 +9133,8 @@
           rankedTopNature: item.topNature
         });
         if (!entry) continue;
-        const effPower = entry.offStat * entry.bp * entry.stab * entry.extra * (entry.spread ? 0.75 : 1.0);
+        const stageMult = entry.atkStage > 0 ? ((2 + entry.atkStage) / 2) : (entry.atkStage < 0 ? (2 / (2 - entry.atkStage)) : 1);
+        const effPower = entry.offStat * stageMult * entry.bp * entry.stab * entry.extra * (entry.isCrit ? 1.5 : 1.0) * (entry.spread ? 0.75 : 1.0);
         moveCands.push({ entry, effPower });
       }
       moveCands.sort((a, b) => b.effPower - a.effPower);
@@ -8776,16 +9160,47 @@
           spread: mc.entry.spread,
           stab: mc.entry.stab,
           extra: mc.entry.extra,
+          atkStage: Number(mc.entry.atkStage || 0),
+          isCrit: Boolean(mc.entry.isCrit),
+          ignoreDefStages: Boolean(mc.entry.ignoreDefStages),
+          usesDef: Boolean(mc.entry.usesDef),
           contact: mc.entry.contact,
           tag: mc.entry.tag || '',
           fromMetaSpread: true
         });
+        // In Doubles, also include Commander (+2) benchmark for top Dondozo attack
+        if (normMode === 'doubles' && sp.id === 'dondozo' && addedForMon === 1) {
+          out.push({
+            id: `ranked_dondozo_cmd_${mc.entry.moveId}`,
+            speciesId: sp.id,
+            moveId: mc.entry.moveId,
+            baseOff: mc.entry.baseOff,
+            spOff: mc.entry.spOff,
+            nat: mc.entry.nat,
+            offStat: mc.entry.offStat,
+            atkSpreadTag: mc.entry.atkSpreadTag,
+            cat: mc.entry.cat,
+            type: mc.entry.type,
+            bp: mc.entry.bp,
+            spread: mc.entry.spread,
+            stab: mc.entry.stab,
+            extra: mc.entry.extra,
+            atkStage: 2,
+            isCrit: Boolean(mc.entry.isCrit),
+            ignoreDefStages: Boolean(mc.entry.ignoreDefStages),
+            usesDef: Boolean(mc.entry.usesDef),
+            contact: mc.entry.contact,
+            tag: 'commander',
+            fromMetaSpread: true
+          });
+        }
       }
       if (addedForMon > 0) coveredSpecies.add(sp.id);
     }
 
     // Supplement with curated heavy-hitter benchmarks not in Top 20, updating their SP/nature to real ranked spreads when present
     for (const b of SP_ADV_ATTACK_BENCHMARKS) {
+      if (b.doublesOnly && normMode !== 'doubles') continue;
       if (coveredSpecies.has(b.speciesId) || !dex[b.speciesId]) continue;
       const rs = getRankedSpreadForSpecies(b.speciesId, normMode);
       if (normMode === 'singles' && !rs) continue;
@@ -8825,6 +9240,7 @@
     { speciesId: 'pelipper', spe: 90, tier: '0' },
     { speciesId: 'incineroar', spe: 112, tier: 'max0' },
     { speciesId: 'swampertmega', spe: 122, tier: 'max0' },
+    { speciesId: 'heatranmega', spe: 130, tier: 'max+' },
     { speciesId: 'venusaurmega', spe: 132, tier: 'max0' },
     { speciesId: 'gyarados', spe: 133, tier: 'max0' },
     { speciesId: 'gholdengo', spe: 136, tier: 'max0' },
@@ -8836,14 +9252,19 @@
     { speciesId: 'charizardmegay', spe: 152, tier: 'max0' },
     { speciesId: 'baxcalibur', spe: 152, tier: 'max+' },
     { speciesId: 'garchomp', spe: 154, tier: 'max0' },
+    { speciesId: 'tatsugiricurlymega', spe: 158, tier: 'max+' },
     { speciesId: 'arcanine', spe: 161, tier: 'max+' },
     { speciesId: 'charizardmegay', spe: 167, tier: 'max+' },
     { speciesId: 'garchomp', spe: 169, tier: 'max+' },
     { speciesId: 'excadrillmega', spe: 170, tier: 'max+' },
+    { speciesId: 'dondozo', spe: 174, tier: 'cmd0' },
+    { speciesId: 'cobalion', spe: 176, tier: 'max+' },
     { speciesId: 'ninetalesalola', spe: 177, tier: 'max+' },
     { speciesId: 'metagrossmega', spe: 178, tier: 'max+' },
+    { speciesId: 'latios', spe: 178, tier: 'max+' },
     { speciesId: 'whimsicott', spe: 184, tier: 'max+' },
     { speciesId: 'sneasler', spe: 189, tier: 'max+' },
+    { speciesId: 'dondozo', spe: 190, tier: 'cmdPlus' },
     { speciesId: 'pyroarmega', spe: 195, tier: 'max+' },
     { speciesId: 'gengarmega', spe: 200, tier: 'max+' },
     { speciesId: 'garchompmegaz', spe: 203, tier: 'max0' },
@@ -8853,6 +9274,7 @@
     { speciesId: 'gholdengo', spe: 223, tier: 'scarf' },
     { speciesId: 'swampertmega', spe: 244, tier: 'rain2x' },
     { speciesId: 'garchomp', spe: 253, tier: 'scarf' },
+    { speciesId: 'regieleki', spe: 277, tier: 'max+' },
     { speciesId: 'gholdengo', spe: 298, tier: 'tw' },
     { speciesId: 'charizardmegay', spe: 334, tier: 'tw' }
   ];
@@ -8879,16 +9301,25 @@
     return null;
   }
 
-  function spAdvExact16Rolls(atkStat, defStat, bp, isSpread, stab, typeMult, extraMult, berryHalve, atkStage) {
+  function applyStatStage(stat, stage) {
+    const s = Math.max(-6, Math.min(6, Number(stage) || 0));
+    if (s < 0) return Math.floor(stat * (2 / (2 - s)));
+    if (s > 0) return Math.floor(stat * ((2 + s) / 2));
+    return stat;
+  }
+
+  function spAdvExact16Rolls(atkStat, defStat, bp, isSpread, stab, typeMult, extraMult, berryHalve, atkStage = 0, defStage = 0, isCrit = false) {
     if (typeMult <= 0 || bp <= 0) return new Array(16).fill(0);
-    let effAtk = atkStat;
-    if (atkStage < 0) effAtk = Math.floor(atkStat * (2 / (2 - atkStage)));
-    else if (atkStage > 0) effAtk = Math.floor(atkStat * ((2 + atkStage) / 2));
-    const base = Math.floor(Math.floor(22 * bp * effAtk / Math.max(defStat, 1)) / 50) + 2;
+    const effAtkStage = isCrit ? Math.max(0, Number(atkStage) || 0) : (Number(atkStage) || 0);
+    const effDefStage = isCrit ? Math.min(0, Number(defStage) || 0) : (Number(defStage) || 0);
+    const effAtk = applyStatStage(atkStat, effAtkStage);
+    const effDef = Math.max(1, applyStatStage(defStat, effDefStage));
+    const base = Math.floor(Math.floor(22 * bp * effAtk / effDef) / 50) + 2;
     const rolls = [];
     for (let r = 85; r <= 100; r++) {
       let d = base;
       if (isSpread) d = Math.floor(d * 0.75 + 0.0001);
+      if (isCrit) d = Math.floor(d * 1.5);
       d = Math.floor(d * r / 100);
       d = Math.floor(d * stab);
       d = Math.floor(d * typeMult);
@@ -8899,13 +9330,15 @@
     return rolls;
   }
 
-  function spAdvMaxRoll(atkStat, defStat, bp, isSpread, stab, typeMult, extraMult, berryHalve, atkStage) {
+  function spAdvMaxRoll(atkStat, defStat, bp, isSpread, stab, typeMult, extraMult, berryHalve, atkStage = 0, defStage = 0, isCrit = false) {
     if (typeMult <= 0 || bp <= 0) return 0;
-    let effAtk = atkStat;
-    if (atkStage < 0) effAtk = Math.floor(atkStat * (2 / (2 - atkStage)));
-    else if (atkStage > 0) effAtk = Math.floor(atkStat * ((2 + atkStage) / 2));
-    let d = Math.floor(Math.floor(22 * bp * effAtk / Math.max(defStat, 1)) / 50) + 2;
+    const effAtkStage = isCrit ? Math.max(0, Number(atkStage) || 0) : (Number(atkStage) || 0);
+    const effDefStage = isCrit ? Math.min(0, Number(defStage) || 0) : (Number(defStage) || 0);
+    const effAtk = applyStatStage(atkStat, effAtkStage);
+    const effDef = Math.max(1, applyStatStage(defStat, effDefStage));
+    let d = Math.floor(Math.floor(22 * bp * effAtk / effDef) / 50) + 2;
     if (isSpread) d = Math.floor(d * 0.75 + 0.0001);
+    if (isCrit) d = Math.floor(d * 1.5);
     d = Math.floor(d * stab);
     d = Math.floor(d * typeMult);
     d = Math.floor(d * extraMult);
@@ -8930,6 +9363,7 @@
       defM *= 1.5;
       spdM *= 1.5;
     }
+    if (abId === 'marvelscale' && ORB_STATUS_ITEMS.has(itemId)) defM *= 1.5;
     if (abId === 'furcoat') defM *= 2.0;
     if (abId === 'icescales') spdM *= 2.0;
     if (teamCtx.hasSand && (types || []).includes('Rock')) spdM *= 1.5;
@@ -8945,6 +9379,8 @@
       return { mode: 'weather2x', mult: 2.0 };
     }
     if (itemId === 'choicescarf') return { mode: 'scarf', mult: 1.5 };
+    if (abId === 'quickfeet' && ORB_STATUS_ITEMS.has(itemId)) return { mode: 'quickfeet', mult: 1.5 };
+    if (abId === 'slowstart' && !(teamCtx && teamCtx.hasNeutralizingGas)) return { mode: 'slowstart', mult: 0.5 };
     return { mode: 'normal', mult: 1.0 };
   }
 
@@ -9014,7 +9450,8 @@
 
       if ((mid === 'heavyslam' || mid === 'heatcrash') && bp === 0) bp = 100;
       else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
-      else if (mid === 'eruption' || mid === 'waterspout') bp = 150;
+      else if (mid === 'eruption' || mid === 'waterspout' || mid === 'dragonenergy') bp = 150;
+      else if (mid === 'facade' && ORB_STATUS_ITEMS.has(it)) bp = 140;
       else if (mid === 'weatherball') {
         if (slotHasSun) { mtype = 'Fire'; bp = 100; }
         else if (slotHasRain) { mtype = 'Water'; bp = 100; }
@@ -9028,7 +9465,7 @@
       else if (mid === 'dualwingbeat') bp = 80;
       else if (mid === 'dragondarts') bp = isDoubles ? 50 : 100;
       else if (mid === 'tripleaxel') bp = 120;
-      else if (mid === 'surgingstrikes') { bp = 75; extra *= 1.5; }
+      else if (mid === 'surgingstrikes') bp = 75;
       else if (['iciclespear', 'rockblast', 'bulletseed', 'scaleshot', 'pinmissile'].includes(mid)) {
         bp = it === 'loadeddice' ? 100 : 75;
       } else if (mid === 'populationbomb') bp = it === 'widelens' ? 180 : 140;
@@ -9036,6 +9473,9 @@
       else if (mid === 'doubleironbash') bp = 120;
 
       if (bp <= 0) continue;
+
+      const isCrit = CRIT_GUARANTEED_MOVES.has(mid);
+      const ignoreDefStages = IGNORE_DEF_STAGE_MOVES.has(mid) || ab === 'unaware';
 
       if (ab === 'normalize' && !NORMALIZE_SKIP_MOVES.has(mid)) {
         mtype = 'Normal'; extra *= 1.2;
@@ -9052,10 +9492,16 @@
 
       if ((ab === 'hugepower' || ab === 'purepower') && cat === 'Physical' && !usesDef) extra *= 2.0;
       else if (ab === 'hustle' && cat === 'Physical' && !usesDef) extra *= 1.5;
-      else if (ab === 'guts' && it === 'flameorb' && cat === 'Physical' && !usesDef) extra *= 1.5;
+      else if (ab === 'toxicboost' && it === 'toxicorb' && cat === 'Physical' && !usesDef) extra *= 2.0;
+      else if (ab === 'guts' && ORB_STATUS_ITEMS.has(it) && cat === 'Physical' && !usesDef) extra *= 1.5;
+      else if (ab === 'flareboost' && it === 'flameorb' && cat === 'Special') extra *= 1.5;
       else if (ab === 'orichalcumpulse' && teamCtx.hasSun && cat === 'Physical' && !usesDef) extra *= 1.3333;
       else if (ab === 'hadronengine' && teamCtx.hasElectric && cat === 'Special') extra *= 1.3333;
       else if (ab === 'solarpower' && teamCtx.hasSun && cat === 'Special') extra *= 1.5;
+      else if (ab === 'slowstart' && !teamCtx.hasNeutralizingGas && cat === 'Physical' && !usesDef) extra *= 0.5;
+      if (it === 'flameorb' && cat === 'Physical' && ab !== 'guts' && mid !== 'facade') extra *= 0.5;
+
+      const baseAtkStage = (ab === 'specialorder' && cat === 'Special') ? 1 : 0;
 
       if (ab === 'sheerforce' && SP_ADV_SHEER_FORCE_MOVES.has(mid)) extra *= 1.3;
       if (ab === 'technician' && bp <= 60) extra *= 1.5;
@@ -9105,6 +9551,9 @@
         isSpread,
         stab,
         extra,
+        baseAtkStage,
+        isCrit,
+        ignoreDefStages,
         megaSol: isMegaSol,
         isLastRespects: mid === 'lastrespects',
         maxStacks: mid === 'lastrespects' ? (isDoubles ? 3 : 2) : 0,
@@ -9117,12 +9566,14 @@
     return out;
   }
 
-  function spAdvEvalOffenseTargets(bs, offBs, speciesId, spMap, nature, offMoves, teamCtx, simRankMap, defenseTargets) {
+  function spAdvEvalOffenseTargets(bs, offBs, speciesId, spMap, nature, offMoves, teamCtx, simRankMap, defenseTargets, evalOpts = {}) {
     const defStats = spAdvCalcAll(bs, spMap, nature, speciesId);
     const offStats = spAdvCalcAll(offBs, spMap, nature, speciesId);
     const res = {};
+    const atkStageBonus = Number(evalOpts && evalOpts.atkStageBonus) || 0;
 
     for (const tgt of (defenseTargets || [])) {
+      const tkey = tgt.targetKey || tgt.id;
       const tgtHp = spAdvCalcStat('hp', tgt.bs.hp, tgt.sp.hp, tgt.nat, tgt.id);
       let tgtDefBase = spAdvCalcStat('def', tgt.bs.def, tgt.sp.def, tgt.nat, tgt.id);
       let tgtSpdBase = spAdvCalcStat('spd', tgt.bs.spd, tgt.sp.spd, tgt.nat, tgt.id);
@@ -9164,12 +9615,17 @@
         const effTgtDef = mv.megaSol ? tgtDefBase : tgtDefWeather;
         const effTgtSpd = mv.megaSol ? tgtSpdBase : tgtSpdWeather;
         let defVal = mv.cat === 'Physical' ? effTgtDef : effTgtSpd;
+        if (tAb === 'marvelscale' && ORB_STATUS_ITEMS.has(tgt.item) && mv.cat === 'Physical') defVal = Math.floor(defVal * 1.5);
         if (tAb === 'furcoat' && mv.cat === 'Physical') defVal *= 2;
         if (tAb === 'icescales' && mv.cat === 'Special') defVal *= 2;
         const tgtBerryType = (tgt.item && SP_ADV_RESIST_BERRIES[tgt.item]) ? SP_ADV_RESIST_BERRIES[tgt.item] : '';
         const tgtBerryHalve = Boolean(tgtBerryType && tgtBerryType === mv.type && mult >= 2);
+        // Pokémon Champions Reg M-D: Commander Dondozo takes 1.0x single-target damage from foe-only spread moves
+        const effSpread = (tgt.isCommanderTarget && isCommanderSingleTargetSpread(mv.id, mv.isSpread)) ? false : mv.isSpread;
+        const effAtkStage = tAb === 'unaware' ? 0 : ((Number(mv.baseAtkStage || 0)) + atkStageBonus);
+        const effDefStage = mv.ignoreDefStages ? 0 : Number(tgt.defStage || 0);
         const evalBp = (bpVal) => {
-          const rolls = spAdvExact16Rolls(atkVal, defVal, bpVal, mv.isSpread, mv.stab, mult, ex, tgtBerryHalve, 0);
+          const rolls = spAdvExact16Rolls(atkVal, defVal, bpVal, effSpread, mv.stab, mult, ex, tgtBerryHalve, effAtkStage, effDefStage, Boolean(mv.isCrit));
           const ohkoRolls = rolls.filter(d => d >= tgtHp).length;
           let tier = 0;
           if (ohkoRolls === 16) tier = 4;
@@ -9198,7 +9654,9 @@
           }
           const prevStack = (minOhko && minOhko.fainted > 0) ? stacks[minOhko.fainted - 1] : null;
           lastRespectsEval = {
+            targetKey: tkey,
             targetId: tgt.id,
+            isCommanderTarget: Boolean(tgt.isCommanderTarget),
             spreadTag: tgt.spreadTag,
             targetItemId: tgt.notableItemId || '',
             targetItemPct: tgt.notableItemPct || 0,
@@ -9214,7 +9672,9 @@
         }
 
         const cand = {
+          targetKey: tkey,
           targetId: tgt.id,
+          isCommanderTarget: Boolean(tgt.isCommanderTarget),
           spreadTag: tgt.spreadTag,
           targetItemId: tgt.notableItemId || '',
           targetItemPct: tgt.notableItemPct || 0,
@@ -9238,7 +9698,7 @@
       }
       if (best) {
         best.lastRespects = lastRespectsEval;
-        res[tgt.id] = best;
+        res[tkey] = best;
       }
     }
     return res;
@@ -9271,8 +9731,10 @@
       hasGrassy: allPartyAbIds.has('grassysurge') || allPartyAbIds.has('seedsower') || allPartyMoveIds.has('grassyterrain'),
       hasPsychic: allPartyAbIds.has('psychicsurge') || allPartyMoveIds.has('psychicterrain'),
       hasElectric: allPartyAbIds.has('electricsurge') || allPartyAbIds.has('hadronengine') || allPartyMoveIds.has('electricterrain'),
-      hasMisty: allPartyAbIds.has('mistysurge') || allPartyMoveIds.has('mistyterrain')
+      hasMisty: allPartyAbIds.has('mistysurge') || allPartyMoveIds.has('mistyterrain'),
+      hasNeutralizingGas: allPartyAbIds.has('neutralizinggas')
     };
+    const partyCommanderInfo = detectPartyCommanderInfo(active, battleMode);
     const hasTailwind = teamCtx.hasTailwind;
     const hasTrickRoom = teamCtx.hasTrickRoom;
 
@@ -9299,7 +9761,7 @@
       });
     }
     const defenseTargets = spAdvBuildDefenseBenchmarks(dex, simStats, bulkMode, battleMode, metaSource);
-    const defenseTargetById = new Map(defenseTargets.map(t => [t.id, t]));
+    const defenseTargetByKey = new Map(defenseTargets.map(t => [t.targetKey || t.id, t]));
     const attackBenchmarks = spAdvBuildAttackBenchmarks(dex, movesMap, battleMode, bulkMode, metaSource);
 
     let actionableCount = 0;
@@ -9316,11 +9778,15 @@
       const curOffStats = spAdvCalcAll(offBs, curSp, curNature, speciesId);
       const itemId = s.itemId || '';
       const abId = s.shownAbilId || '';
+      const baseAbId = normId(s.baseAbilId || (s.baseAbil && (s.baseAbil.id || s.baseAbil.name)));
       const isIntimidate = abId === 'intimidate';
       const { defM, spdM } = spAdvGetDefMultipliers(speciesId, sp.types, itemId, abId, teamCtx);
       const seedBoost = getActiveSeedBoost(itemId, teamCtx);
       const seedDefM = seedBoost ? defM * (seedBoost.boostStat === 'def' ? 1.5 : 1.0) : defM;
       const seedSpdM = seedBoost ? spdM * (seedBoost.boostStat === 'spd' ? 1.5 : 1.0) : spdM;
+      const commanderBoost = (partyCommanderInfo && partyCommanderInfo.dondozoSlotIndex === s.slotIndex)
+        ? partyCommanderInfo
+        : null;
       const speModeObj = spAdvGetSpeedMode(itemId, abId, teamCtx);
 
       const usesPhys = (s.moves || []).some(mv => mv && mv.cat === 'Physical' && !SP_ADV_NON_SCALING_MOVES.has(normId(mv.id || mv.name)) && normId(mv.id || mv.name) !== 'bodypress');
@@ -9510,8 +9976,9 @@
           if (altNat && altNat !== curNature) {
             const altOffRes = spAdvEvalOffenseTargets(bs, offBs, speciesId, curSp, altNat, offMoves, teamCtx, simRankMap, defenseTargets);
             const gains = [];
-            for (const [tid, aft] of Object.entries(altOffRes)) {
-              const bef = baseOffRes[tid];
+            for (const [tkey, aft] of Object.entries(altOffRes)) {
+              const bef = baseOffRes[tkey];
+              const tid = (aft && aft.targetId) || tkey;
               if (!bef || !dex[tid]) continue;
               const befF = lrOhkoFainted(bef);
               const aftF = lrOhkoFainted(aft);
@@ -9521,6 +9988,7 @@
                 const befAtSame = (bef.lastRespects && bef.lastRespects.stacks[mo.fainted]) || bef;
                 gains.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(aft.isCommanderTarget),
                   spreadTag: aft.spreadTag,
                   simRank: aft.simRank,
                   moveId: 'lastrespects',
@@ -9545,6 +10013,7 @@
               if (isOhkoFlip || isHighFlip || is2hkoFlip) {
                 gains.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(aft.isCommanderTarget),
                   spreadTag: aft.spreadTag,
                   simRank: aft.simRank,
                   moveId: aft.moveId,
@@ -9614,8 +10083,9 @@
           if (gainedSpeeds.length) {
             const altOffRes = spAdvEvalOffenseTargets(bs, offBs, speciesId, curSp, speNat, offMoves, teamCtx, simRankMap, defenseTargets);
             const lostKos = [];
-            for (const [tid, bef] of Object.entries(baseOffRes)) {
-              const aft = altOffRes[tid];
+            for (const [tkey, bef] of Object.entries(baseOffRes)) {
+              const aft = altOffRes[tkey];
+              const tid = (bef && bef.targetId) || tkey;
               if (!aft || !dex[tid]) continue;
               const befF = lrOhkoFainted(bef);
               const aftF = lrOhkoFainted(aft);
@@ -9624,6 +10094,7 @@
                 const aftAtSame = (aft.lastRespects && aft.lastRespects.stacks[mo.fainted]) || aft;
                 lostKos.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(bef.isCommanderTarget),
                   spreadTag: bef.spreadTag,
                   simRank: bef.simRank,
                   moveId: 'lastrespects',
@@ -9644,6 +10115,7 @@
               if ((bef.tier === 4 && aft.tier < 4) || (bef.tier === 1 && aft.tier === 0)) {
                 lostKos.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(bef.isCommanderTarget),
                   spreadTag: bef.spreadTag,
                   simRank: bef.simRank,
                   moveId: bef.moveId,
@@ -9682,7 +10154,8 @@
         if (curOffSp < 32) {
           const maxAdd = Math.min(16, 32 - curOffSp);
           const donorOrder = ['spd', 'def', 'hp', 'spe'].filter(k => k !== primaryOffKey && curSp[k] > 0).sort((a, b) => curSp[b] - curSp[a]);
-          const cands = Object.entries(baseOffRes).filter(([tid, r]) => {
+          const cands = Object.entries(baseOffRes).filter(([tkey, r]) => {
+            const tid = (r && r.targetId) || tkey;
             if (!dex[tid]) return false;
             const hasLrCand = hasLastRespects && r.tier < 4 && r.lastRespects &&
               r.lastRespects.stacks.some(st => st.tier === 2 || st.tier === 3 || (st.tier === 1 && st.maxPct >= 84));
@@ -9690,7 +10163,8 @@
               (r.tier === 2 || r.tier === 3 || (r.tier === 1 && r.maxPct >= 82) || (r.tier === 0 && r.maxPct >= 44));
             return hasLrCand || hasNormalCand;
           });
-          for (const [tid, bef] of cands) {
+          for (const [tkey, bef] of cands) {
+            const tid = (bef && bef.targetId) || tkey;
             const wantTier = bef.tier >= 1 ? 4 : 1;
             const befF = lrOhkoFainted(bef);
             for (let add = 1; add <= maxAdd; add++) {
@@ -9707,10 +10181,10 @@
                 }
               }
               if (remPay > 0) continue;
-              const singleTarget = defenseTargetById.get(tid);
+              const singleTarget = defenseTargetByKey.get(tkey);
               if (!singleTarget) break;
               const aftMap = spAdvEvalOffenseTargets(bs, offBs, speciesId, testSp, curNature, offMoves, teamCtx, simRankMap, [singleTarget]);
-              const aft = aftMap[tid];
+              const aft = aftMap[tkey];
               if (!aft) continue;
               const aftF = lrOhkoFainted(aft);
               if (hasLastRespects && bef.tier < 4 && aft.lastRespects && aft.lastRespects.minOhko && aftF < befF) {
@@ -9718,6 +10192,7 @@
                 const befAtSame = (bef.lastRespects && bef.lastRespects.stacks[mo.fainted]) || bef;
                 offenseSpFlips.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(aft.isCommanderTarget),
                   spreadTag: aft.spreadTag,
                   targetItemId: aft.targetItemId || '',
                   targetItemPct: aft.targetItemPct || 0,
@@ -9740,6 +10215,7 @@
               if (!lrEasyOhko(bef) && aft.tier >= wantTier) {
                 offenseSpFlips.push({
                   targetId: tid,
+                  isCommanderTarget: Boolean(aft.isCommanderTarget),
                   spreadTag: aft.spreadTag,
                   targetItemId: aft.targetItemId || '',
                   targetItemPct: aft.targetItemPct || 0,
@@ -9763,17 +10239,39 @@
         }
       }
 
-      // 3) Bulk Golden Ratio (with AV/Eviolite/Fur Coat/Ice Scales/Weather + dual Seed +1)
+      // 2D) Commander (+2 All Stats) Dual Offense Evaluation for Ally Dondozo
+      let commanderOffense = null;
+      if (commanderBoost && offMoves.length && primaryOffKey) {
+        const cmdOffRes = spAdvEvalOffenseTargets(bs, offBs, speciesId, curSp, curNature, offMoves, teamCtx, simRankMap, defenseTargets, { atkStageBonus: 2 });
+        const cmdSecured = Object.values(cmdOffRes)
+          .filter(r => r.tier === 4 && dex[r.targetId])
+          .sort((a, b) => ((a.simRank || 99) - (b.simRank || 99)) || (b.minPct - a.minPct))
+          .slice(0, 6);
+        const cmdRolls = Object.values(cmdOffRes)
+          .filter(r => (r.tier === 2 || r.tier === 3) && dex[r.targetId])
+          .sort((a, b) => (b.ohkoRolls - a.ohkoRolls) || ((a.simRank || 99) - (b.simRank || 99)) || (b.minPct - a.minPct))
+          .slice(0, 6);
+        commanderOffense = {
+          securedOhkos: cmdSecured,
+          rollOhkos: cmdRolls
+        };
+      }
+
+      // 3) Bulk Golden Ratio (with AV/Eviolite/Fur Coat/Ice Scales/Marvel Scale/Weather + dual Seed +1 / Commander +2)
       const bulkOpt = spAdvOptimizeBulk(bs, curSp, curNature, speciesId, isIntimidate ? 0.45 : 0.5, defM, spdM);
       const bulkOptSeed = seedBoost
         ? spAdvOptimizeBulk(bs, curSp, curNature, speciesId, isIntimidate ? 0.45 : 0.5, seedDefM, seedSpdM)
         : null;
+      const bulkOptCommander = commanderBoost
+        ? spAdvOptimizeBulk(bs, curSp, curNature, speciesId, 0.5, defM * 2, spdM * 2)
+        : null;
 
-      // 4) Speed Cutlines (Scarf / Weather 2x / Tailwind / Trick Room)
+      // 4) Speed Cutlines (Scarf / Quick Feet / Slow Start / Weather 2x / Commander +2 / Tailwind / Trick Room)
       const curSpe = curStats.spe;
       const effSpe = Math.floor(curSpe * speModeObj.mult);
       const twSpe = speModeObj.mode === 'weather2x' ? effSpe : effSpe * 2;
       const plusOneSpe = Math.floor(curSpe * 1.5);
+      const commanderSpe = commanderBoost ? (effSpe * 2) : null;
       const minSpForEffSpe = (targetEff) => {
         for (let x = 0; x <= 32; x++) {
           if (Math.floor(spAdvCalcStat('spe', bs.spe, x, curNature, speciesId) * speModeObj.mult) >= targetEff) return x;
@@ -9785,6 +10283,23 @@
       const twJustBelow = (hasTailwind && speModeObj.mode === 'normal' && curSp.spe > 0)
         ? SP_ADV_SPEED_BENCHMARKS.filter(b => b.spe >= 180 && b.spe < twSpe && twSpe - b.spe <= 6 && dex[b.speciesId])
         : [];
+      const cmdJustBelow = commanderBoost
+        ? SP_ADV_SPEED_BENCHMARKS.filter(b => b.spe < commanderSpe && commanderSpe - b.spe <= 8 && dex[b.speciesId])
+        : [];
+      const cmdTies = commanderBoost
+        ? SP_ADV_SPEED_BENCHMARKS.filter(b => b.spe === commanderSpe && dex[b.speciesId])
+        : [];
+      const cmdReachable = [];
+      if (commanderBoost && !isMinSpeIntent) {
+        for (const b of SP_ADV_SPEED_BENCHMARKS) {
+          if (!dex[b.speciesId] || b.spe < commanderSpe) continue;
+          const need = minSpForEffSpe(Math.floor(b.spe / 2) + 1);
+          if (need !== null && need > curSp.spe && (need - curSp.spe) <= 16) {
+            const ns = Math.floor(spAdvCalcStat('spe', bs.spe, need, curNature, speciesId) * speModeObj.mult);
+            cmdReachable.push({ ...b, needSp: need, deltaSp: need - curSp.spe, newCmdSpe: ns * 2 });
+          }
+        }
+      }
 
       const highestBeaten = SP_ADV_SPEED_BENCHMARKS.reduce((mx, b) => (b.spe < effSpe ? Math.max(mx, b.spe) : mx), 0);
       let minSpSameTier = highestBeaten > 0 ? (minSpForEffSpe(highestBeaten + 1) || 0) : 0;
@@ -9795,7 +10310,14 @@
           minSpSameTier = Math.max(minSpSameTier, spTw);
         }
       }
-      if (ties.length) minSpSameTier = curSp.spe;
+      if (commanderBoost && curSp.spe > 0) {
+        const highestCmd = SP_ADV_SPEED_BENCHMARKS.reduce((mx, b) => (b.spe < commanderSpe ? Math.max(mx, b.spe) : mx), 0);
+        if (highestCmd > 0) {
+          const spCmd = minSpForEffSpe(Math.floor(highestCmd / 2) + 1) || 0;
+          minSpSameTier = Math.max(minSpSameTier, spCmd);
+        }
+      }
+      if (ties.length || cmdTies.length) minSpSameTier = curSp.spe;
       const deadzoneSp = curSp.spe > 0 ? Math.max(0, curSp.spe - minSpSameTier) : 0;
 
       const reachableUp = [];
@@ -9829,10 +10351,12 @@
         trNatureNote = { altNature: altNat, curSpe, altSpe, undercuts: undercuts.slice(0, 3) };
       }
 
-      // 5) 16-Roll Defense & Survival Flip Solver (Universal abilities/items/weather + dual Seed +1)
+      // 5) 16-Roll Defense & Survival Flip Solver (Universal abilities/items/weather + dual Seed +1 + dual Commander +2 / 1.0x spread)
       const berryType = SP_ADV_RESIST_BERRIES[itemId] || '';
-      const evalDefenseRows = (useIntim, useDefM = defM, useSpdM = spdM) => {
+      const evalDefenseRows = (useIntim, useDefM = defM, useSpdM = spdM, defOpts = {}) => {
         const rows = [];
+        const isCmdDef = Boolean(defOpts && defOpts.commanderBoost);
+        const baseDefStage = Number(defOpts && defOpts.defStage) || (isCmdDef ? 2 : 0);
         for (const atk of attackBenchmarks) {
           if ((abId === 'eartheater' || (LEVITATING_ABILITIES.has(abId) && itemId !== 'ironball')) && atk.type === 'Ground') continue;
           if ((abId === 'waterabsorb' || abId === 'stormdrain' || abId === 'dryskin') && atk.type === 'Water') continue;
@@ -9855,10 +10379,17 @@
 
           const offStat = atk.offStat || Math.floor((atk.baseOff + atk.spOff + 20) * atk.nat);
           const defStat = atk.cat === 'Physical' ? Math.floor(curStats.def * useDefM) : Math.floor(curStats.spd * useSpdM);
-          const atkStage = (useIntim && atk.cat === 'Physical') ? -1 : 0;
+          let atkStage = Number(atk.atkStage || 0) + ((useIntim && atk.cat === 'Physical' && !atk.usesDef) ? -1 : 0);
+          if (abId === 'unaware') atkStage = 0;
+          let effDefStage = baseDefStage;
+          if (atk.ignoreDefStages || IGNORE_DEF_STAGE_MOVES.has(normId(atk.moveId))) effDefStage = 0;
+          const isCrit = Boolean(atk.isCrit || CRIT_GUARANTEED_MOVES.has(normId(atk.moveId)));
           const berryHalve = Boolean(berryType === atk.type && mult >= 2);
-          const effSpread = isDoubles && atk.spread;
-          const rolls = spAdvExact16Rolls(offStat, defStat, atk.bp, effSpread, atk.stab, mult, atk.extra * extraDefMult, berryHalve, atkStage);
+          let effSpread = isDoubles && atk.spread;
+          // Pokémon Champions Reg M-D: Commander Dondozo takes 1.0x single-target damage from foe-only spread moves
+          const spreadSingleApplied = Boolean(isCmdDef && isCommanderSingleTargetSpread(atk.moveId, effSpread));
+          if (spreadSingleApplied) effSpread = false;
+          const rolls = spAdvExact16Rolls(offStat, defStat, atk.bp, effSpread, atk.stab, mult, atk.extra * extraDefMult, berryHalve, atkStage, effDefStage, isCrit);
           const ohkoRolls = rolls.filter(d => d >= curStats.hp).length;
           rows.push({
             ...atk,
@@ -9870,14 +10401,18 @@
             ohkoRolls,
             ohkoPct: Math.round((ohkoRolls / 16) * 1000) / 10,
             berryApplied: berryHalve,
-            intimidateApplied: atkStage === -1,
-            effSpread
+            intimidateApplied: Boolean(useIntim && atk.cat === 'Physical' && abId !== 'unaware'),
+            effAtkStage: atkStage,
+            effDefStage,
+            isCrit,
+            effSpread,
+            spreadSingleApplied
           });
         }
         return rows;
       };
 
-      const findFlips = (rows, useIntim, useDefM = defM, useSpdM = spdM) => {
+      const findFlips = (rows, useIntim, useDefM = defM, useSpdM = spdM, defOpts = {}) => {
         if (itemId === 'focussash') return [];
         const risky = rows.filter(r => r.ohkoRolls > 0 && r.maxPct <= 135);
         const curBulk = curSp.hp + curSp.def + curSp.spd;
@@ -9903,7 +10438,9 @@
           const otherK = statK === 'def' ? 'spd' : 'def';
           const statTbl = statK === 'def' ? defTable : spdTable;
           const offStat = r.offStat || Math.floor((r.baseOff + r.spOff + 20) * r.nat);
-          const atkStage = (useIntim && r.cat === 'Physical') ? -1 : 0;
+          const atkStage = r.effAtkStage != null ? r.effAtkStage : ((useIntim && r.cat === 'Physical') ? -1 : 0);
+          const defStage = r.effDefStage != null ? r.effDefStage : (Number(defOpts && defOpts.defStage) || 0);
+          const isCrit = Boolean(r.isCrit);
           const effExtra = r.extra * r.extraDefMult;
 
           let bestSame = null;
@@ -9913,7 +10450,7 @@
             const oSp = curBulk - hpSp - dSp;
             if (oSp < 0 || oSp > 32) continue;
             const hpV = hpTable[hpSp];
-            const maxDmg = spAdvMaxRoll(offStat, statTbl[dSp], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage);
+            const maxDmg = spAdvMaxRoll(offStat, statTbl[dSp], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage, defStage, isCrit);
             if (maxDmg < hpV) {
               const cost = Math.abs(hpSp - curSp.hp) + Math.abs(dSp - curSp[statK]);
               if (!bestSame || cost < bestSame.cost) {
@@ -9944,7 +10481,7 @@
           for (let hpSp = 0; hpSp <= maxHpFeas; hpSp++) {
             const dSpMax = Math.min(32, maxTotB - hpSp);
             if (maxTotB - hpSp - dSpMax > 32) continue;
-            if (spAdvMaxRoll(offStat, statTbl[dSpMax], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage) < hpTable[hpSp]) {
+            if (spAdvMaxRoll(offStat, statTbl[dSpMax], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage, defStage, isCrit) < hpTable[hpSp]) {
               feasible = true;
               break;
             }
@@ -9961,9 +10498,9 @@
               if (dSpMin > dSpMax) continue;
               const hpV = hpTable[hpSp];
               // Check strongest possible dSp for this hpSp first; if it fails, no smaller dSp can survive
-              if (spAdvMaxRoll(offStat, statTbl[dSpMax], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage) >= hpV) continue;
+              if (spAdvMaxRoll(offStat, statTbl[dSpMax], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage, defStage, isCrit) >= hpV) continue;
               for (let dSp = dSpMin; dSp <= dSpMax; dSp++) {
-                const maxDmg = spAdvMaxRoll(offStat, statTbl[dSp], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage);
+                const maxDmg = spAdvMaxRoll(offStat, statTbl[dSp], r.bp, r.effSpread, r.stab, r.mult, effExtra, r.berryApplied, atkStage, defStage, isCrit);
                 if (maxDmg < hpV) {
                   const oSp = totB - hpSp - dSp;
                   const nextSp = { ...curSp, hp: hpSp, [statK]: dSp, [otherK]: oSp };
@@ -10003,12 +10540,18 @@
       const defRaw = evalDefenseRows(false, defM, spdM);
       const defIntim = isIntimidate ? evalDefenseRows(true, defM, spdM) : [];
       const defSeed = seedBoost ? evalDefenseRows(false, seedDefM, seedSpdM) : [];
+      const defCommander = commanderBoost ? evalDefenseRows(false, defM, spdM, { commanderBoost: true, defStage: 2 }) : [];
       const flipsRaw = findFlips(defRaw, false, defM, spdM);
       const flipsIntim = isIntimidate ? findFlips(defIntim, true, defM, spdM) : [];
       const flipsSeed = seedBoost ? findFlips(defSeed, false, seedDefM, seedSpdM) : [];
+      const flipsCommander = commanderBoost ? findFlips(defCommander, false, defM, spdM, { commanderBoost: true, defStage: 2 }) : [];
       const defSeedByKey = new Map();
       for (const r of defSeed) {
         defSeedByKey.set(`${r.speciesId}|${r.moveId}|${r.tag || ''}`, r);
+      }
+      const defCmdByKey = new Map();
+      for (const r of defCommander) {
+        defCmdByKey.set(`${r.speciesId}|${r.moveId}|${r.tag || ''}`, r);
       }
       const seedSavedBenchmarks = seedBoost
         ? defRaw
@@ -10026,29 +10569,75 @@
             .sort((a, b) => ((a.simRank || 99) - (b.simRank || 99)) || (b.rawMaxPct - a.rawMaxPct))
             .slice(0, 6)
         : [];
+      const commanderSavedBenchmarks = commanderBoost
+        ? defRaw
+            .map(r => {
+              const cr = defCmdByKey.get(`${r.speciesId}|${r.moveId}|${r.tag || ''}`);
+              if (!cr || r.ohkoRolls <= 0 || cr.ohkoRolls > 0) return null;
+              return {
+                ...cr,
+                rawMinPct: r.minPct,
+                rawMaxPct: r.maxPct,
+                rawOhkoPct: r.ohkoPct
+              };
+            })
+            .filter(Boolean)
+            .sort((a, b) => ((a.simRank || 99) - (b.simRank || 99)) || (b.rawMaxPct - a.rawMaxPct))
+            .slice(0, 6)
+        : [];
       const close2hko = defRaw
         .filter(r => r.ohkoRolls === 0 && r.maxPct >= 78)
         .sort((a, b) => b.maxPct - a.maxPct)
         .slice(0, 6)
         .map(r => {
           const sr = defSeedByKey.get(`${r.speciesId}|${r.moveId}|${r.tag || ''}`);
+          const cr = defCmdByKey.get(`${r.speciesId}|${r.moveId}|${r.tag || ''}`);
+          const next = { ...r };
           if (sr && sr.maxPct < r.maxPct - 0.5) {
-            return { ...r, seedMinPct: sr.minPct, seedMaxPct: sr.maxPct };
+            next.seedMinPct = sr.minPct;
+            next.seedMaxPct = sr.maxPct;
           }
-          return r;
+          if (cr && cr.maxPct < r.maxPct - 0.5) {
+            next.cmdMinPct = cr.minPct;
+            next.cmdMaxPct = cr.maxPct;
+          }
+          return next;
         });
+
+      // Regulation M-D auto-active & conditional mechanic badges for transparent calc visibility
+      const mdNotes = [];
+      if (commanderBoost) mdNotes.push({ kind: 'commander', tone: 'good', orderUpStat: commanderBoost.orderUpStat });
+      if (abId === 'specialorder') mdNotes.push({ kind: 'specialorder', tone: 'good' });
+      if (abId === 'toxicboost' && itemId === 'toxicorb') mdNotes.push({ kind: 'toxicboost', tone: 'good' });
+      if (abId === 'guts' && ORB_STATUS_ITEMS.has(itemId)) mdNotes.push({ kind: 'guts', tone: 'good' });
+      if (abId === 'flareboost' && itemId === 'flameorb') mdNotes.push({ kind: 'flareboost', tone: 'good' });
+      if (abId === 'marvelscale' && ORB_STATUS_ITEMS.has(itemId)) mdNotes.push({ kind: 'marvelscale', tone: 'good' });
+      if (abId === 'quickfeet' && ORB_STATUS_ITEMS.has(itemId)) mdNotes.push({ kind: 'quickfeet', tone: 'good' });
+      if (abId === 'unaware') mdNotes.push({ kind: 'unaware', tone: 'info' });
+      if (abId === 'slowstart') mdNotes.push({ kind: teamCtx.hasNeutralizingGas ? 'slowstartNegated' : 'slowstart', tone: teamCtx.hasNeutralizingGas ? 'good' : 'warn' });
+      if (itemId === 'weaknesspolicy') mdNotes.push({ kind: 'weaknesspolicy', tone: 'info' });
+      if (itemId === 'adrenalineorb') mdNotes.push({ kind: 'adrenalineorb', tone: 'info' });
+      if (itemId === 'mirrorherb') mdNotes.push({ kind: 'mirrorherb', tone: 'info' });
+      if (abId === 'watercompaction') {
+        mdNotes.push({ kind: 'watercompaction', tone: 'info' });
+        if (baseAbId === 'flashfire') mdNotes.push({ kind: 'flashfireCarry', tone: 'info' });
+      }
+      if (abId === 'battlebond') mdNotes.push({ kind: 'battlebond', tone: 'info' });
 
       const freeFlipCount = flipsRaw.filter(f => f.solution.mode === 'same_budget').length;
       const offenseAnalysis = {
         primaryOffKey,
         hasAdaptability: abId === 'adaptability',
+        hasSpecialOrder: abId === 'specialorder',
+        hasToxicBoost2x: abId === 'toxicboost' && itemId === 'toxicorb',
         natureMismatch,
         securedOhkos,
         rollOhkos,
         lastRespectsTargets,
         attackNatureUpgrade,
         speedNatureTradeoff,
-        offenseSpFlips: offenseSpFlips.slice(0, 6)
+        offenseSpFlips: offenseSpFlips.slice(0, 6),
+        commanderOffense
       };
 
       const hasAction = Boolean(
@@ -10083,7 +10672,7 @@
         rankedHeldItems: memberRankedHeldItems,
         rankedProfile: memberRankedProfile,
         moves: s.moves || [],
-        baseAbilId: normId(s.baseAbil && (s.baseAbil.id || s.baseAbil.name)),
+        baseAbilId: baseAbId,
         shownAbilId: abId,
         nature: curNature,
         sp: curSp,
@@ -10094,10 +10683,13 @@
         isAegislash: speciesId === 'aegislash',
         isIntimidate,
         seedBoost,
+        commanderBoost,
+        mdNotes,
         natureEfficiency,
         offenseAnalysis,
         bulkOpt,
         bulkOptSeed,
+        bulkOptCommander,
         speedAnalysis: {
           curSpe,
           effSpe,
@@ -10106,18 +10698,24 @@
           curSpeSp: curSp.spe,
           twSpe,
           plusOneSpe,
+          commanderSpe,
           justBelow: justBelow.slice(-3),
           twJustBelow: twJustBelow.slice(-3),
+          cmdJustBelow: cmdJustBelow.slice(-3),
           ties: ties.slice(0, 2),
+          cmdTies: cmdTies.slice(0, 2),
           deadzoneSp,
           reachableUp: reachableUp.slice(0, 3),
           twReachable: twReachable.slice(0, 2),
+          cmdReachable: cmdReachable.slice(0, 3),
           trNatureNote
         },
         flipsRaw: flipsRaw.slice(0, 9),
         flipsIntim: flipsIntim.slice(0, 6),
         flipsSeed: flipsSeed.slice(0, 6),
+        flipsCommander: flipsCommander.slice(0, 6),
         seedSavedBenchmarks,
+        commanderSavedBenchmarks,
         close2hko,
         freeFlipCount,
         hasAction
@@ -10132,6 +10730,7 @@
       rankedSeason,
       hasTailwind,
       hasTrickRoom,
+      partyCommanderInfo,
       teamCtx,
       actionableCount,
       members
@@ -10786,6 +11385,13 @@ Modest Nature
     ROLE_SETS,
     SEED_TERRAIN_MAP,
     getActiveSeedBoost,
+    detectPartyCommanderInfo,
+    isCommanderSingleTargetSpread,
+    isMegaForme,
+    spAdvExact16Rolls,
+    evalAttackerMoveDamageVsTarget,
+    evalThreatMoveVsDefender,
+    synthesizeRankedMoveAttack,
     META_THREAT_PRESETS,
     DEFENSIVE_SWITCH_CORES,
     normalizeBattleMode,
