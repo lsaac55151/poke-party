@@ -88,10 +88,6 @@ function setBattleMode(nextMode, opts = {}) {
   if (!opts.skipSave) saveStateToStorage();
 }
 
-function loadModeDefaultSample() {
-  loadSampleParty(battleMode === 'singles' ? 5 : 1);
-}
-
 let lastAzHiddenScrollState = null;
 
 function setMainView(viewName, opts = {}) {
@@ -141,33 +137,6 @@ function setMainView(viewName, opts = {}) {
 
 function onCardLangChange() {
   renderSheet();
-}
-
-function onSampleSelectChange(val) {
-  const sel = document.getElementById('sampleTeamSelect');
-  if (val) loadSampleParty(Number(val));
-  if (sel) sel.value = '';
-}
-
-function loadSampleParty(num) {
-  const raw = typeof SAMPLE_PASTES !== 'undefined' && SAMPLE_PASTES[num];
-  if (!raw) return;
-  const megaAuto = document.getElementById('megaModeSelect').value === 'auto';
-  const res = parseShowdownPaste(raw, megaAuto);
-  if (!res.party.length) return;
-  lastErrorKey = '';
-  lastErrorMsg = '';
-  currentParty = res.party;
-  const meta = typeof SAMPLE_META !== 'undefined' && SAMPLE_META[num];
-  if (meta) {
-    document.getElementById('metaTitle').value = meta.title;
-    document.getElementById('metaSubtitle').value = meta.subtitle;
-    if (meta.battleMode) {
-      setBattleMode(meta.battleMode, { skipSave: true });
-    }
-  }
-  renderSheet();
-  showToast(t('toastSampleLoaded'));
 }
 
 function clearCurrentParty() {
@@ -497,7 +466,6 @@ function renderSheet(opts = {}) {
           <button type="button" class="btn btn-primary-cta state-btn" onclick="openOcrModal()">${t('emptyBtnOcr')}</button>
           <button type="button" class="btn state-btn" onclick="openPasteModal()">${t('emptyBtnPaste')}</button>
           <button type="button" class="btn state-btn" onclick="openSlotEditor(0)">${t('emptyBtnManual')}</button>
-          <button type="button" class="btn state-btn" onclick="loadModeDefaultSample()">${t('emptyBtnSample')}</button>
         </div>
       </div>`;
     fitStageToViewport();
@@ -5342,7 +5310,6 @@ function renderAnalyzer() {
           <p class="az-hero-desc">${escapeOcrHtml(t(isSingles ? 'azEmptyDescSingles' : 'azEmptyDesc'))}</p>
           <div class="az-empty-actions az-hero-actions">
             <button type="button" class="btn btn-primary-cta az-hero-cta" onclick="openOcrModal()">${escapeOcrHtml(t('emptyBtnOcr'))}</button>
-            <button type="button" class="btn btn-outline-neutral az-hero-btn" onclick="loadModeDefaultSample()">${escapeOcrHtml(t('emptyBtnSample'))}</button>
           </div>
           <div class="az-hero-secondary">
             <button type="button" class="btn btn-ghost" onclick="openPasteModal()">${escapeOcrHtml(t('emptyBtnPaste'))}</button>

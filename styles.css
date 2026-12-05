@@ -331,16 +331,16 @@ h1, h2, h3, h4, h5, h6, p, button {
   left: 0;
   right: auto;
 }
-/* Hybrid 2-Column Import Mega-Menu (Apple / Samsung Progressive Disclosure) */
+/* Import Quick-Input Menu */
 .tb-dropdown-menu.is-hybrid-menu {
-  width: min(590px, calc(100vw - 28px));
+  width: min(296px, calc(100vw - 28px));
   padding: 14px;
   border-radius: 16px;
 }
 .tb-hybrid-grid {
   display: grid;
-  grid-template-columns: 225px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 1fr;
+  gap: 10px;
 }
 .tb-hybrid-col {
   display: flex;
@@ -349,8 +349,8 @@ h1, h2, h3, h4, h5, h6, p, button {
   min-width: 0;
 }
 .tb-hybrid-col.is-featured {
-  padding-right: 14px;
-  border-right: 1px solid var(--border-hairline);
+  padding-right: 0;
+  border-right: none;
 }
 .tb-hybrid-card {
   width: 100%;
@@ -10800,9 +10800,9 @@ html[lang="ja"] .az-rail-lbl {
   }
   .tb-hybrid-col.is-featured {
     padding-right: 0;
-    padding-bottom: 10px;
+    padding-bottom: 0;
     border-right: none;
-    border-bottom: 1px solid var(--border-hairline);
+    border-bottom: none;
   }
   .tb-pop-grid-2 {
     grid-template-columns: 1fr;
