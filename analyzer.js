@@ -2109,23 +2109,78 @@
     return { activeWeathers, activeTerrains };
   }
 
+  function getSlotOffenseRealStats(s) {
+    const rs = (s && s.realStats) || {};
+    const spId = normId((s && s.activeSp && s.activeSp.id) || '');
+    if (spId === 'aegislash' && s.activeSp && s.activeSp.bs && typeof root.calcChampionsStats === 'function') {
+      return root.calcChampionsStats(
+        { ...s.activeSp.bs, atk: 140, spa: 140 },
+        s.slot && s.slot.sp,
+        s.slot && s.slot.nature,
+        spId
+      );
+    }
+    return rs;
+  }
+
+  function applyStaticOffenseModifiers(baseVal, cat, abilId, itemId, speciesId = '', opts = {}) {
+    let val = Number(baseVal || 0);
+    if (val <= 0) return 0;
+    const ab = normId(abilId);
+    const it = normId(itemId);
+    const spId = normId(speciesId);
+    if (cat === 'Physical') {
+      if (ab === 'hugepower' || ab === 'purepower') val *= 2;
+      if (ab === 'hustle' || ab === 'gorillatactics') val = Math.floor(val * 1.5);
+      if (ab === 'toxicboost' && it === 'toxicorb') val = Math.floor(val * 2.0);
+      else if (ab === 'guts' && ORB_STATUS_ITEMS.has(it)) val = Math.floor(val * 1.5);
+      else if (ab === 'slowstart' && !opts.hasNeutralizingGas) val = Math.floor(val * 0.5);
+      if (ab === 'swordofruin') val = Math.floor(val * 1.3333);
+      if (it === 'choiceband') val = Math.floor(val * 1.5);
+      else if (it === 'lifeorb') val = Math.floor(val * 1.3);
+      else if (it === 'muscleband') val = Math.floor(val * 1.1);
+      else if (it === 'lightball' && (!spId || spId.startsWith('pikachu'))) val *= 2;
+      else if (it === 'thickclub' && (!spId || spId === 'cubone' || spId.startsWith('marowak'))) val *= 2;
+      else if ((it === 'wellspringmask' || it === 'hearthflamemask' || it === 'cornerstonemask') && (!spId || spId.startsWith('ogerpon'))) val = Math.floor(val * 1.2);
+    } else if (cat === 'Special') {
+      if (ab === 'flareboost' && it === 'flameorb') val = Math.floor(val * 1.5);
+      if (ab === 'specialorder') val = Math.floor(val * 1.5);
+      if (ab === 'beadsofruin') val = Math.floor(val * 1.3333);
+      if (it === 'choicespecs') val = Math.floor(val * 1.5);
+      else if (it === 'lifeorb') val = Math.floor(val * 1.3);
+      else if (it === 'wiseglasses') val = Math.floor(val * 1.1);
+      else if (it === 'lightball' && (!spId || spId.startsWith('pikachu'))) val *= 2;
+      else if (it === 'deepseatooth' && (!spId || spId === 'clamperl')) val *= 2;
+      else if ((it === 'wellspringmask' || it === 'hearthflamemask' || it === 'cornerstonemask') && (!spId || spId.startsWith('ogerpon'))) val = Math.floor(val * 1.2);
+    }
+    if (ab === 'parentalbond') val = Math.floor(val * 1.25);
+    if (opts.commanderBoost) val *= 2;
+    return val;
+  }
+
   function classifySlotDamageRole(s) {
     let physScore = 0;
     let specScore = 0;
-    const ab = s && s.shownAbilId;
+    const ab = normId(s && s.shownAbilId);
+    const it = normId(s && s.itemId);
+    const spId = normId((s && s.activeSp && s.activeSp.id) || '');
     for (const mv of (s && s.moves ? s.moves : [])) {
       if (!mv || mv.cat === 'Status') continue;
-      const effBp = (mv.id === 'weatherball' && SELF_WEATHER_BALL_ABILITIES.has(ab)) ? 100 : (mv.bp || 0);
-      if (effBp < 55) continue;
-      const weight = effBp >= 75 ? 2 : 1;
+      const effBp = getEffectiveMoveBpForOffense(mv, ab, it, false);
+      const rawBp = Number(mv.bp || 0);
+      const techBp = (ab === 'technician' && rawBp > 0 && rawBp <= 60) ? Math.round(rawBp * 1.5) : 0;
+      const bestBp = Math.max(effBp, techBp);
+      if (bestBp < 55) continue;
+      const weight = bestBp >= 75 ? 2 : 1;
       if (mv.cat === 'Physical') physScore += weight;
       else if (mv.cat === 'Special') specScore += weight;
     }
-    const rs = (s && s.realStats) || {};
-    const atkEff = (ab === 'hugepower' || ab === 'purepower') ? (rs.atk || 0) * 2 : (rs.atk || 0);
+    const rs = getSlotOffenseRealStats(s);
+    const atkEff = applyStaticOffenseModifiers(rs.atk || 0, 'Physical', ab, it, spId);
+    const spaEff = applyStaticOffenseModifiers(rs.spa || 0, 'Special', ab, it, spId);
     const sp = (s && s.slot && s.slot.sp) || {};
     const isPhysDedicated = physScore >= 2 && (atkEff >= 135 || Number(sp.atk || 0) >= 16);
-    const isSpecDedicated = specScore >= 2 && ((rs.spa || 0) >= 135 || Number(sp.spa || 0) >= 16);
+    const isSpecDedicated = specScore >= 2 && (spaEff >= 135 || Number(sp.spa || 0) >= 16);
     return { physScore, specScore, isPhysDedicated, isSpecDedicated };
   }
 
@@ -4156,8 +4211,9 @@
     const isStab = types.includes(mtype);
     const stab = isStab ? (ab === 'adaptability' ? 2.0 : 1.5) : 1.0;
 
+    const atkSpeciesId = normId((spEntry && spEntry.id) || '');
     if ((ab === 'hugepower' || ab === 'purepower') && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 2.0;
-    else if (ab === 'hustle' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
+    else if ((ab === 'hustle' || ab === 'gorillatactics') && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
     else if (ab === 'toxicboost' && it === 'toxicorb' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 2.0;
     else if (ab === 'guts' && hasStatusOrb && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.5;
     else if (ab === 'flareboost' && it === 'flameorb' && cat === 'Special') extra *= 1.5;
@@ -4165,6 +4221,8 @@
     else if (ab === 'hadronengine' && hasElectric && cat === 'Special') extra *= 1.3333;
     else if (ab === 'solarpower' && hasSun && cat === 'Special') extra *= 1.5;
     else if (ab === 'slowstart' && !opts.hasNeutralizingGas && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 0.5;
+    if (ab === 'swordofruin' && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 1.3333;
+    if (ab === 'beadsofruin' && cat === 'Special') extra *= 1.3333;
     if (it === 'flameorb' && cat === 'Physical' && ab !== 'guts' && mid !== 'facade' && !isFoulPlay) extra *= 0.5;
 
     if (ab === 'sheerforce' && SP_ADV_SHEER_FORCE_MOVES.has(mid)) extra *= 1.3;
@@ -4177,7 +4235,7 @@
     if (ab === 'punkrock' && SP_ADV_SOUND_MOVES.has(mid)) extra *= 1.3;
     if (ab === 'transistor' && mtype === 'Electric') extra *= 1.3;
     if (ab === 'dragonsmaw' && mtype === 'Dragon') extra *= 1.5;
-    if (ab === 'steelyspirit' && mtype === 'Steel') extra *= 1.5;
+    if ((ab === 'steelworker' || ab === 'steelyspirit') && mtype === 'Steel') extra *= 1.5;
     if (ab === 'rockypayload' && mtype === 'Rock') extra *= 1.5;
     if (ab === 'waterbubble' && mtype === 'Water') extra *= 2.0;
     if (ab === 'sandforce' && hasSand && ['Ground', 'Rock', 'Steel'].includes(mtype)) extra *= 1.3;
@@ -4189,6 +4247,14 @@
     else if (it === 'muscleband' && cat === 'Physical') extra *= 1.1;
     else if (it === 'wiseglasses' && cat === 'Special') extra *= 1.1;
     else if (it === 'punchingglove' && SP_ADV_PUNCH_MOVES.has(mid)) extra *= 1.1;
+    else if (it === 'lightball' && atkSpeciesId.startsWith('pikachu') && !usesDef && !isFoulPlay) extra *= 2.0;
+    else if (it === 'thickclub' && (atkSpeciesId === 'cubone' || atkSpeciesId.startsWith('marowak')) && cat === 'Physical' && !usesDef && !isFoulPlay) extra *= 2.0;
+    else if (it === 'deepseatooth' && atkSpeciesId === 'clamperl' && cat === 'Special') extra *= 2.0;
+    else if (it === 'souldew' && (atkSpeciesId === 'latias' || atkSpeciesId === 'latios') && (mtype === 'Psychic' || mtype === 'Dragon')) extra *= 1.2;
+    else if ((it === 'adamantorb' || it === 'adamantcrystal') && atkSpeciesId.startsWith('dialga') && (mtype === 'Steel' || mtype === 'Dragon')) extra *= 1.2;
+    else if ((it === 'lustrousorb' || it === 'lustrousglobe') && atkSpeciesId.startsWith('palkia') && (mtype === 'Water' || mtype === 'Dragon')) extra *= 1.2;
+    else if ((it === 'griseousorb' || it === 'griseouscore') && atkSpeciesId.startsWith('giratina') && (mtype === 'Ghost' || mtype === 'Dragon')) extra *= 1.2;
+    else if ((it === 'wellspringmask' || it === 'hearthflamemask' || it === 'cornerstonemask') && atkSpeciesId.startsWith('ogerpon')) extra *= 1.2;
     if (SP_ADV_TYPE_BOOST_ITEMS[it] === mtype) extra *= 1.2;
     if (it === 'expertbelt' && mult >= 2) extra *= 1.2;
     if (ab === 'tintedlens' && mult < 1) extra *= 2.0;
@@ -5834,11 +5900,14 @@
         const slotEffSpe = getEffectiveSlotSpeed(s.realStats && s.realStats.spe, s.itemId, ab, { hasNeutralizingGas: partyHasNeutralizingGas });
         const matchupField = resolveMatchupField(ab, slotEffSpe, resolvedEffAbId, effThreatSpe, teamContext);
         const matchupCtx = { activeWeathers: matchupField.effectiveWeathers, activeTerrains: matchupField.effectiveTerrains };
+        const slotOffStats = getSlotOffenseRealStats(s);
+        const slotSpId = normId(s.activeSp && s.activeSp.id);
+        const slotItemId = incMod ? normId(s.itemId || '') : '';
         const attackerInfo = {
           spEntry: s.activeSp,
           abId: ab,
           itemId: s.itemId || '',
-          realStats: s.realStats || {},
+          realStats: slotOffStats,
           includeModifiers: incMod
         };
 
@@ -5858,13 +5927,22 @@
 
           const isFoulPlay = cmid === 'foulplay';
           const isBodyPress = cmid === 'bodypress';
-          const effOffStat = isFoulPlay
+          const candEffType = resolveMoveEffectiveType(candMv, s.shownAbilId, matchupCtx, incMod);
+          let effOffStat = isFoulPlay
             ? Math.max(115, ((sp.bs && sp.bs.atk) || 80) + 40)
             : (isBodyPress
               ? (s.realStats.def || 0)
-              : (candMv.cat === 'Physical'
-                ? (s.realStats.atk || 0) * ((ab === 'hugepower' || ab === 'purepower') ? 2 : 1)
-                : (s.realStats.spa || 0)));
+              : applyStaticOffenseModifiers(
+                  candMv.cat === 'Physical' ? (slotOffStats.atk || 0) : (slotOffStats.spa || 0),
+                  candMv.cat,
+                  ab,
+                  slotItemId,
+                  slotSpId,
+                  { hasNeutralizingGas: partyHasNeutralizingGas }
+                ));
+          if (!isFoulPlay && !isBodyPress && incMod && ab === 'waterbubble' && candEffType === 'Water') {
+            effOffStat = Math.floor(effOffStat * 2.0);
+          }
           if (isBodyPress && effOffStat < 110) continue;
           if (!isBodyPress && effOffStat < (m >= 4 ? 85 : 100)) continue;
 
@@ -6677,6 +6755,44 @@
     return terrains;
   }
 
+  function collectActiveTeamWeathers(resolvedSlots) {
+    const weathers = new Set(detectTeamContext(resolvedSlots).activeWeathers || []);
+    for (const s of (resolvedSlots || [])) {
+      if (!s || s.empty) continue;
+      for (const mv of (s.moves || [])) {
+        if (!mv) continue;
+        if (mv.id === 'sunnyday') weathers.add('sun');
+        else if (mv.id === 'raindance') weathers.add('rain');
+        else if (mv.id === 'sandstorm') weathers.add('sand');
+        else if (mv.id === 'snowscape' || mv.id === 'hail') weathers.add('snow');
+      }
+    }
+    return weathers;
+  }
+
+  function getEffectiveMoveBpForOffense(mv, abilId, itemId, hasAnyWeather) {
+    if (!mv || mv.cat === 'Status') return 0;
+    const mid = normId(mv.id || mv.name);
+    if (!mid || SP_ADV_NON_SCALING_MOVES.has(mid) || mid === 'bodypress') return 0;
+    let bp = Number(mv.bp || 0);
+    if ((mid === 'heavyslam' || mid === 'heatcrash') && bp === 0) bp = 100;
+    else if ((mid === 'lowkick' || mid === 'grassknot') && bp === 0) bp = 80;
+    else if (mid === 'eruption' || mid === 'waterspout' || mid === 'dragonenergy') bp = 150;
+    else if (mid === 'facade' && ORB_STATUS_ITEMS.has(itemId)) bp = 140;
+    else if (mid === 'weatherball') bp = (hasAnyWeather || SELF_WEATHER_BALL_ABILITIES.has(abilId)) ? 100 : 50;
+    else if (mid === 'dualwingbeat') bp = 80;
+    else if (mid === 'dragondarts') bp = 100;
+    else if (mid === 'tripleaxel') bp = 120;
+    else if (mid === 'surgingstrikes') bp = 75;
+    else if (['iciclespear', 'rockblast', 'bulletseed', 'scaleshot', 'pinmissile'].includes(mid)) {
+      bp = itemId === 'loadeddice' ? 100 : 75;
+    } else if (mid === 'populationbomb') bp = itemId === 'widelens' ? 180 : 140;
+    else if (mid === 'bonemerang') bp = 100;
+    else if (mid === 'doubleironbash') bp = 120;
+    else if (mid === 'lastrespects') bp = 100;
+    return bp;
+  }
+
   function isSlotGrounded(spTypes, abilId, itemId) {
     if (itemId === 'ironball') return true;
     if ((spTypes || []).includes('Flying')) return false;
@@ -6686,82 +6802,201 @@
   }
 
   function calcEffectiveMaxOffense(realStats, abilId, itemId, spTypes, moves, activeTerrains, opts = {}) {
-    let effAtk = (abilId === 'hugepower' || abilId === 'purepower')
+    const ab = normId(abilId);
+    const it = normId(itemId);
+    const speciesId = normId(opts.speciesId || '');
+    const terrains = activeTerrains instanceof Set
+      ? new Set(activeTerrains)
+      : new Set(Array.isArray(activeTerrains) ? activeTerrains : []);
+    const weathers = opts.activeWeathers instanceof Set
+      ? new Set(opts.activeWeathers)
+      : new Set(Array.isArray(opts.activeWeathers) ? opts.activeWeathers : []);
+
+    if (ab === 'drought' || ab === 'orichalcumpulse') weathers.add('sun');
+    else if (ab === 'drizzle') weathers.add('rain');
+    else if (ab === 'sandstream') weathers.add('sand');
+    else if (ab === 'snowwarning') weathers.add('snow');
+    if (ab === 'electricsurge' || ab === 'hadronengine') terrains.add('electric');
+    else if (ab === 'psychicsurge') terrains.add('psychic');
+    else if (ab === 'grassysurge' || ab === 'seedsower') terrains.add('grassy');
+    else if (ab === 'mistysurge') terrains.add('misty');
+
+    const isMegaSol = ab === 'megasol';
+    const slotHasSun = isMegaSol || weathers.has('sun');
+    const slotHasRain = !isMegaSol && weathers.has('rain');
+    const slotHasSand = !isMegaSol && weathers.has('sand');
+    const slotHasSnow = !isMegaSol && weathers.has('snow');
+    const hasAnyWeather = slotHasSun || slotHasRain || slotHasSand || slotHasSnow;
+    const moveWeatherList = [];
+    if (slotHasSun) moveWeatherList.push('sun');
+    if (slotHasRain) moveWeatherList.push('rain');
+    if (slotHasSand) moveWeatherList.push('sand');
+    if (slotHasSnow) moveWeatherList.push('snow');
+    const moveTeamCtx = { activeWeathers: moveWeatherList, activeTerrains: Array.from(terrains) };
+
+    const validMoveEntries = [];
+    let hasPhysMove = false;
+    let hasSpecMove = false;
+    for (const mv of (moves || [])) {
+      if (!mv || mv.cat === 'Status') continue;
+      const mid = normId(mv.id || mv.name);
+      const effBp = getEffectiveMoveBpForOffense(mv, ab, it, hasAnyWeather);
+      const rawBp = Number(mv.bp || 0);
+      const isTechBoost = ab === 'technician' && rawBp > 0 && rawBp <= 60;
+      if (effBp <= 0) continue;
+      if (effBp < 50 && !(isTechBoost && rawBp * 1.5 >= 50)) continue;
+      if (mv.cat === 'Physical') hasPhysMove = true;
+      else if (mv.cat === 'Special') hasSpecMove = true;
+      validMoveEntries.push({ mv, mid, effBp, rawBp, isTechBoost });
+    }
+    const hasAnyDmgMove = hasPhysMove || hasSpecMove;
+    const applyDualToAtk = !hasAnyDmgMove || hasPhysMove;
+    const applyDualToSpa = !hasAnyDmgMove || hasSpecMove;
+
+    let baseEffAtk = (ab === 'hugepower' || ab === 'purepower')
       ? (realStats.atk || 0) * 2
       : (realStats.atk || 0);
-    let effSpa = realStats.spa || 0;
+    let baseEffSpa = realStats.spa || 0;
+    let atkFieldBase = false;
+    let spaFieldBase = false;
 
-    if (abilId === 'toxicboost' && itemId === 'toxicorb') effAtk = Math.floor(effAtk * 2.0);
-    else if (abilId === 'guts' && ORB_STATUS_ITEMS.has(itemId)) effAtk = Math.floor(effAtk * 1.5);
-    else if (abilId === 'slowstart' && !opts.hasNeutralizingGas) effAtk = Math.floor(effAtk * 0.5);
-    if (abilId === 'flareboost' && itemId === 'flameorb') effSpa = Math.floor(effSpa * 1.5);
-    if (abilId === 'specialorder') effSpa = Math.floor(effSpa * 1.5);
-    if (itemId === 'choiceband') effAtk = Math.floor(effAtk * 1.5);
-    if (itemId === 'choicespecs') effSpa = Math.floor(effSpa * 1.5);
+    if (ab === 'hustle' || ab === 'gorillatactics') baseEffAtk = Math.floor(baseEffAtk * 1.5);
+    if (ab === 'toxicboost' && it === 'toxicorb') baseEffAtk = Math.floor(baseEffAtk * 2.0);
+    else if (ab === 'guts' && ORB_STATUS_ITEMS.has(it)) baseEffAtk = Math.floor(baseEffAtk * 1.5);
+    else if (ab === 'slowstart' && !opts.hasNeutralizingGas) baseEffAtk = Math.floor(baseEffAtk * 0.5);
+    if (ab === 'flareboost' && it === 'flameorb') baseEffSpa = Math.floor(baseEffSpa * 1.5);
+    if (ab === 'specialorder') baseEffSpa = Math.floor(baseEffSpa * 1.5);
+    if (ab === 'solarpower' && slotHasSun) {
+      baseEffSpa = Math.floor(baseEffSpa * 1.5);
+      spaFieldBase = true;
+    }
+    if (ab === 'orichalcumpulse' && slotHasSun) {
+      baseEffAtk = Math.floor(baseEffAtk * 1.3333);
+      atkFieldBase = true;
+    }
+    if (ab === 'hadronengine' && terrains.has('electric')) {
+      baseEffSpa = Math.floor(baseEffSpa * 1.3333);
+      spaFieldBase = true;
+    }
+    if (ab === 'swordofruin') baseEffAtk = Math.floor(baseEffAtk * 1.3333);
+    if (ab === 'beadsofruin') baseEffSpa = Math.floor(baseEffSpa * 1.3333);
+    if (ab === 'parentalbond') {
+      if (applyDualToAtk) baseEffAtk = Math.floor(baseEffAtk * 1.25);
+      if (applyDualToSpa) baseEffSpa = Math.floor(baseEffSpa * 1.25);
+    }
+
+    if (it === 'choiceband') baseEffAtk = Math.floor(baseEffAtk * 1.5);
+    else if (it === 'choicespecs') baseEffSpa = Math.floor(baseEffSpa * 1.5);
+    else if (it === 'lifeorb') {
+      if (applyDualToAtk) baseEffAtk = Math.floor(baseEffAtk * 1.3);
+      if (applyDualToSpa) baseEffSpa = Math.floor(baseEffSpa * 1.3);
+    } else if (it === 'muscleband') baseEffAtk = Math.floor(baseEffAtk * 1.1);
+    else if (it === 'wiseglasses') baseEffSpa = Math.floor(baseEffSpa * 1.1);
+    else if (it === 'lightball' && (!speciesId || speciesId.startsWith('pikachu'))) {
+      if (applyDualToAtk) baseEffAtk *= 2;
+      if (applyDualToSpa) baseEffSpa *= 2;
+    } else if (it === 'thickclub' && (!speciesId || speciesId === 'cubone' || speciesId.startsWith('marowak'))) {
+      baseEffAtk *= 2;
+    } else if (it === 'deepseatooth' && (!speciesId || speciesId === 'clamperl')) {
+      baseEffSpa *= 2;
+    } else if ((it === 'wellspringmask' || it === 'hearthflamemask' || it === 'cornerstonemask') && (!speciesId || speciesId.startsWith('ogerpon'))) {
+      if (applyDualToAtk) baseEffAtk = Math.floor(baseEffAtk * 1.2);
+      if (applyDualToSpa) baseEffSpa = Math.floor(baseEffSpa * 1.2);
+    }
+
     if (opts.commanderBoost) {
-      effAtk = effAtk * 2;
-      effSpa = effSpa * 2;
+      baseEffAtk *= 2;
+      baseEffSpa *= 2;
     }
 
-    if (abilId === 'hadronengine' && activeTerrains && activeTerrains.has('electric')) {
-      effSpa = Math.floor(effSpa * 1.3333);
-    }
-    if (abilId === 'transistor' || abilId === 'dragonsmaw') {
-      const targetTp = abilId === 'transistor' ? 'Electric' : 'Dragon';
-      const mult = abilId === 'transistor' ? 1.3 : 1.5;
-      let hasPhys = false;
-      let hasSpec = false;
-      for (const mv of (moves || [])) {
-        if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 50) continue;
-        if (resolveMoveEffectiveType(mv, abilId, null, true) !== targetTp) continue;
-        if (mv.cat === 'Physical') hasPhys = true;
-        else if (mv.cat === 'Special') hasSpec = true;
-      }
-      if (hasPhys) effAtk = Math.floor(effAtk * mult);
-      if (hasSpec) effSpa = Math.floor(effSpa * mult);
-    }
-    if (abilId === 'adaptability' && Array.isArray(spTypes) && spTypes.length) {
-      let hasStabPhys = false;
-      let hasStabSpec = false;
-      for (const mv of (moves || [])) {
-        if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 50) continue;
-        if (!spTypes.includes(resolveMoveEffectiveType(mv, abilId, null, true))) continue;
-        if (mv.cat === 'Physical') hasStabPhys = true;
-        else if (mv.cat === 'Special') hasStabSpec = true;
-      }
-      if (hasStabPhys) effAtk = Math.floor(effAtk * (2 / 1.5));
-      if (hasStabSpec) effSpa = Math.floor(effSpa * (2 / 1.5));
-    }
+    let bestAtk = baseEffAtk;
+    let bestAtkField = atkFieldBase;
+    let bestSpa = baseEffSpa;
+    let bestSpaField = spaFieldBase;
+    const grounded = isSlotGrounded(spTypes, ab, it);
+    const typeBoostTarget = SP_ADV_TYPE_BOOST_ITEMS[it] || '';
 
-    let fieldBoosted = false;
-    if (activeTerrains && activeTerrains.size && isSlotGrounded(spTypes, abilId, itemId)) {
-      for (const tr of activeTerrains) {
-        const boostType = TERRAIN_BOOST_TYPE[tr];
-        if (!boostType) continue;
-        for (const mv of (moves || [])) {
-          if (!mv || mv.cat === 'Status' || (mv.bp || 0) < 50) continue;
-          const effType = resolveMoveEffectiveType(mv, abilId, null, true);
-          const isMatch = effType === boostType || mv.id === 'terrainpulse';
+    for (const { mv, mid, isTechBoost } of validMoveEntries) {
+      const effType = resolveMoveEffectiveType(mv, ab, moveTeamCtx, true);
+      let moveMult = 1.0;
+      let moveField = false;
+
+      if (isSkinBoostedMove(mv, ab, moveTeamCtx, true)) moveMult *= 1.2;
+      if (ab === 'transistor' && effType === 'Electric') moveMult *= 1.3;
+      if (ab === 'dragonsmaw' && effType === 'Dragon') moveMult *= 1.5;
+      if ((ab === 'steelworker' || ab === 'steelyspirit') && effType === 'Steel') moveMult *= 1.5;
+      if (ab === 'rockypayload' && effType === 'Rock') moveMult *= 1.5;
+      if (ab === 'waterbubble' && effType === 'Water') moveMult *= 2.0;
+      if (ab === 'adaptability' && Array.isArray(spTypes) && spTypes.includes(effType)) moveMult *= (2 / 1.5);
+      if (ab === 'sheerforce' && SP_ADV_SHEER_FORCE_MOVES.has(mid)) moveMult *= 1.3;
+      if (isTechBoost) moveMult *= 1.5;
+      if (ab === 'toughclaws' && mv.cat === 'Physical' && !SP_ADV_NON_CONTACT_PHYS.has(mid) && !SP_ADV_SPREAD_MOVES.has(mid)) moveMult *= 1.3;
+      if (ab === 'strongjaw' && SP_ADV_BITING_MOVES.has(mid)) moveMult *= 1.5;
+      if (ab === 'ironfist' && SP_ADV_PUNCH_MOVES.has(mid)) moveMult *= 1.2;
+      if (ab === 'megalauncher' && SP_ADV_PULSE_MOVES.has(mid)) moveMult *= 1.5;
+      if (ab === 'sharpness' && SP_ADV_SLICING_MOVES.has(mid)) moveMult *= 1.5;
+      if (ab === 'punkrock' && SP_ADV_SOUND_MOVES.has(mid)) moveMult *= 1.3;
+      if (ab === 'sandforce' && slotHasSand && (effType === 'Ground' || effType === 'Rock' || effType === 'Steel')) {
+        moveMult *= 1.3;
+        moveField = true;
+      }
+
+      if (it === 'punchingglove' && SP_ADV_PUNCH_MOVES.has(mid)) moveMult *= 1.1;
+      if (typeBoostTarget && typeBoostTarget === effType) moveMult *= 1.2;
+      if (it === 'souldew' && (speciesId === 'latias' || speciesId === 'latios') && (effType === 'Psychic' || effType === 'Dragon')) moveMult *= 1.2;
+      if ((it === 'adamantorb' || it === 'adamantcrystal') && speciesId.startsWith('dialga') && (effType === 'Steel' || effType === 'Dragon')) moveMult *= 1.2;
+      if ((it === 'lustrousorb' || it === 'lustrousglobe') && speciesId.startsWith('palkia') && (effType === 'Water' || effType === 'Dragon')) moveMult *= 1.2;
+      if ((it === 'griseousorb' || it === 'griseouscore') && speciesId.startsWith('giratina') && (effType === 'Ghost' || effType === 'Dragon')) moveMult *= 1.2;
+
+      if (slotHasSun && (effType === 'Fire' || mid === 'hydrosteam')) {
+        moveMult *= 1.5;
+        moveField = true;
+      } else if (slotHasRain && effType === 'Water') {
+        moveMult *= 1.5;
+        moveField = true;
+      }
+
+      if (grounded && terrains.size) {
+        let bestTrMult = 1.0;
+        for (const tr of terrains) {
+          const boostType = TERRAIN_BOOST_TYPE[tr];
+          if (!boostType) continue;
+          const isMatch = effType === boostType || mid === 'terrainpulse';
           if (!isMatch) continue;
-          const mult = ((mv.id === 'expandingforce' && tr === 'psychic') || (mv.id === 'risingvoltage' && tr === 'electric'))
+          const tMult = ((mid === 'expandingforce' && tr === 'psychic') || (mid === 'risingvoltage' && tr === 'electric'))
             ? 1.65
             : 1.3;
-          if (mv.cat === 'Physical') {
-            const boosted = Math.floor(effAtk * mult);
-            if (boosted > effAtk) { effAtk = boosted; fieldBoosted = true; }
-          } else if (mv.cat === 'Special') {
-            const boosted = Math.floor(effSpa * mult);
-            if (boosted > effSpa) { effSpa = boosted; fieldBoosted = true; }
-          }
+          if (tMult > bestTrMult) bestTrMult = tMult;
+        }
+        if (bestTrMult > 1.0) {
+          moveMult *= bestTrMult;
+          moveField = true;
+        }
+      }
+
+      if (mv.cat === 'Physical') {
+        const boosted = Math.floor(baseEffAtk * moveMult);
+        if (boosted > bestAtk) {
+          bestAtk = boosted;
+          bestAtkField = atkFieldBase || moveField;
+        }
+      } else if (mv.cat === 'Special') {
+        const boosted = Math.floor(baseEffSpa * moveMult);
+        if (boosted > bestSpa) {
+          bestSpa = boosted;
+          bestSpaField = spaFieldBase || moveField;
         }
       }
     }
+
+    const maxOff = Math.max(bestAtk, bestSpa);
+    const fieldBoosted = bestAtk >= bestSpa ? bestAtkField : bestSpaField;
     return {
-      maxOff: Math.max(effAtk, effSpa),
-      effAtk,
-      effSpa,
+      maxOff,
+      effAtk: bestAtk,
+      effSpa: bestSpa,
       fieldBoosted,
-      isHighPower: Math.max(effAtk, effSpa) >= HIGH_POWER_STAT_THRESHOLD
+      isHighPower: maxOff >= HIGH_POWER_STAT_THRESHOLD
     };
   }
 
@@ -6822,29 +7057,36 @@
   }
 
   /**
-   * Evaluate High-Power (>=180 effective Atk/SpA, with Terrain boosts) & Bulky counts.
+   * Evaluate High-Power (>=180 effective Atk/SpA, with Item/Ability/Weather/Terrain boosts) & Bulky counts.
    */
-  function analyzePartyStatsProfile(resolvedSlots) {
+  function analyzePartyStatsProfile(resolvedSlots, mode = 'doubles') {
     const active = (resolvedSlots || []).filter(s => s && !s.empty);
     const activeCount = active.length;
     const requiredMin = activeCount >= 5 ? 2 : (activeCount >= 3 ? 1 : 0);
     const activeTerrains = collectActiveTeamTerrains(active);
+    const activeWeathers = collectActiveTeamWeathers(active);
     const hasNeutralizingGas = active.some(s => s.shownAbilId === 'neutralizinggas');
-    const cmdInfo = detectPartyCommanderInfo(active, 'doubles');
+    const cmdInfo = detectPartyCommanderInfo(active, mode);
     const highPowerSlots = [];
     const fieldBoostedSlots = [];
     const offenseMetricsBySlot = {};
     const bulkySlots = [];
     const bulkyMetricsBySlot = {};
     for (const s of active) {
+      const offStats = getSlotOffenseRealStats(s);
       const offEval = calcEffectiveMaxOffense(
-        s.realStats,
+        offStats,
         s.shownAbilId,
         s.itemId,
         (s.activeSp && s.activeSp.types) || [],
         s.moves,
         activeTerrains,
-        { hasNeutralizingGas, commanderBoost: Boolean(cmdInfo && cmdInfo.dondozoSlotIndex === s.slotIndex) }
+        {
+          speciesId: s.activeSp && s.activeSp.id,
+          activeWeathers,
+          hasNeutralizingGas,
+          commanderBoost: Boolean(cmdInfo && cmdInfo.dondozoSlotIndex === s.slotIndex)
+        }
       );
       offenseMetricsBySlot[s.slotIndex] = offEval;
       if (offEval.isHighPower) {
@@ -6862,6 +7104,7 @@
       requiredMin,
       highPowerThreshold: HIGH_POWER_STAT_THRESHOLD,
       activeTerrains: Array.from(activeTerrains),
+      activeWeathers: Array.from(activeWeathers),
       highPowerSlots,
       offenseMetricsBySlot,
       fieldBoostedCount: fieldBoostedSlots.length,
@@ -6929,7 +7172,7 @@
 
     const naturesMap = (typeof NATURES !== 'undefined' && NATURES) || root.NATURES || (root.POKEMON_DATA && root.POKEMON_DATA.NATURES) || {};
     const rh = (roles && roles.roleHolders) || {};
-    const prof = statProfile || analyzePartyStatsProfile(active);
+    const prof = statProfile || analyzePartyStatsProfile(active, battleMode);
 
     const usableProtectSlots = active.filter(s =>
       !CHOICE_LOCK_ITEMS.has(s.itemId) &&
@@ -7640,7 +7883,7 @@
     }
 
     // 4b. High-Power (>=180) & Bulky Archtype Deficit Checks
-    const prof = statProfile || analyzePartyStatsProfile(active);
+    const prof = statProfile || analyzePartyStatsProfile(active, battleMode);
     if (prof.lowFirepower) {
       audits.push({
         id: 'low_high_power',
@@ -8031,7 +8274,7 @@
       }
     }
 
-    const statProfile = analysis.statProfile || analyzePartyStatsProfile(resolvedSlots);
+    const statProfile = analysis.statProfile || analyzePartyStatsProfile(resolvedSlots, battleMode);
     const needHighPower = Boolean(statProfile.lowFirepower);
     const needBulkyTank = Boolean(statProfile.lowBulk);
 
@@ -8291,6 +8534,11 @@
       if (chosenAbId === 'psychicsurge') preCandTerrains.add('psychic');
       if (chosenAbId === 'grassysurge' || chosenAbId === 'seedsower') preCandTerrains.add('grassy');
       if (chosenAbId === 'mistysurge') preCandTerrains.add('misty');
+      const preCandWeathers = new Set(statProfile.activeWeathers || []);
+      if (chosenAbId === 'drought' || chosenAbId === 'orichalcumpulse') preCandWeathers.add('sun');
+      if (chosenAbId === 'drizzle') preCandWeathers.add('rain');
+      if (chosenAbId === 'sandstream') preCandWeathers.add('sand');
+      if (chosenAbId === 'snowwarning') preCandWeathers.add('snow');
       const tpl = buildCandidateSlotTemplate(sp.id, {
         db,
         battleMode,
@@ -8304,13 +8552,29 @@
       const tplStats = tpl && typeof root.calcChampionsStats === 'function'
         ? root.calcChampionsStats(bs, tpl.sp, tpl.nature, sp.id)
         : bs;
+      const candOffStats = (sp.id === 'aegislash' && tpl && typeof root.calcChampionsStats === 'function')
+        ? root.calcChampionsStats({ ...bs, atk: 140, spa: 140 }, tpl.sp, tpl.nature, sp.id)
+        : tplStats;
       const candMoves = (tpl && tpl.moves ? tpl.moves : []).map(mid => mid ? movesMap[mid] : null).filter(Boolean);
       const candTerrains = new Set(preCandTerrains);
       if (candMoves.some(m => m.id === 'electricterrain')) candTerrains.add('electric');
       if (candMoves.some(m => m.id === 'psychicterrain')) candTerrains.add('psychic');
       if (candMoves.some(m => m.id === 'grassyterrain')) candTerrains.add('grassy');
       if (candMoves.some(m => m.id === 'mistyterrain')) candTerrains.add('misty');
-      const isHighPowerCand = calcEffectiveMaxOffense(tplStats, chosenAbId, tpl ? tpl.itemId : '', sp.types, candMoves, candTerrains).isHighPower;
+      const candWeathers = new Set(preCandWeathers);
+      if (candMoves.some(m => m.id === 'sunnyday')) candWeathers.add('sun');
+      if (candMoves.some(m => m.id === 'raindance')) candWeathers.add('rain');
+      if (candMoves.some(m => m.id === 'sandstorm')) candWeathers.add('sand');
+      if (candMoves.some(m => m.id === 'snowscape' || m.id === 'hail')) candWeathers.add('snow');
+      const isHighPowerCand = calcEffectiveMaxOffense(
+        candOffStats,
+        chosenAbId,
+        tpl ? tpl.itemId : '',
+        sp.types,
+        candMoves,
+        candTerrains,
+        { speciesId: sp.id, activeWeathers: candWeathers }
+      ).isHighPower;
       if (needHighPower && isHighPowerCand) score += 12;
 
       // Meta-Offense Pressure scoring: reward candidates that can strongly pressure top/unpressured meta Pokemon
@@ -8549,7 +8813,7 @@
 
     const naturesMap = (typeof NATURES !== 'undefined' && NATURES) || root.NATURES || (root.POKEMON_DATA && root.POKEMON_DATA.NATURES) || {};
     const rh = (roles && roles.roleHolders) || {};
-    const prof = statProfile || analyzePartyStatsProfile(active);
+    const prof = statProfile || analyzePartyStatsProfile(active, battleMode);
 
     const highPowerCount = prof.highPowerCount || 0;
     const bulkyCount = prof.bulkyCount || 0;
@@ -8562,9 +8826,6 @@
     const passiveSlotList = [];
     let totalDamageMoves = 0;
     let weatherAbuserCount = 0;
-    let expandingForceCount = 0;
-    let grassyGlideCount = 0;
-    let risingVoltageCount = 0;
 
     const weatherAbuseMoves = new Set(['weatherball', 'solarbeam', 'solarblade', 'thunder', 'hurricane', 'blizzard', 'hydrosteam', 'auroraveil']);
     const weatherAbuseAbs = new Set(['chlorophyll', 'swiftswim', 'sandrush', 'slushrush', 'solarpower', 'protosynthesis']);
@@ -8601,9 +8862,6 @@
         weatherAbuseMoves.has(m.id) && !(isMegaSol && (m.id === 'weatherball' || m.id === 'solarbeam' || m.id === 'solarblade'))
       );
       if (weatherAbuseAbs.has(s.shownAbilId) || hasWeatherAbuseMove) weatherAbuserCount++;
-      if (s.moves.some(m => m.id === 'expandingforce')) expandingForceCount++;
-      if (s.moves.some(m => m.id === 'grassyglide')) grassyGlideCount++;
-      if (s.moves.some(m => m.id === 'risingvoltage')) risingVoltageCount++;
     }
 
     const tailwindCount = (rh.tailwind || []).length;
@@ -8636,9 +8894,86 @@
     const hasSand = activeWeathers.includes('sand') || active.some(s => s.moves.some(m => m.id === 'sandstorm'));
     const hasSnow = activeWeathers.includes('snow') || active.some(s => s.moves.some(m => m.id === 'snowscape'));
     const hasWeatherCore = hasSun || hasRain || hasSand || hasSnow;
-    const hasPsyTerrain = activeTerrains.includes('psychic');
-    const hasElecTerrain = activeTerrains.includes('electric');
-    const hasGrassyTerrain = activeTerrains.includes('grassy');
+
+    // Require genuine terrain synergy beyond a single splashed terrain setter:
+    // at least one teammate (or 2nd terrain member) must leverage the active terrain via
+    // terrain-affected moves (matching Grass/Psychic/Electric attacks, Expanding Force, Grassy Glide,
+    // Rising Voltage, Misty Explosion, Terrain Pulse), Terrain Seeds, or terrain-synergy abilities.
+    const terrainSynergyByType = {};
+    const terrainTeamCtx = { activeWeathers, activeTerrains };
+    for (const tr of activeTerrains) {
+      const setters = active.filter(s => {
+        const ab = s.shownAbilId;
+        if (tr === 'psychic') return ab === 'psychicsurge' || s.moves.some(m => m && m.id === 'psychicterrain');
+        if (tr === 'grassy') return ab === 'grassysurge' || ab === 'seedsower' || s.moves.some(m => m && m.id === 'grassyterrain');
+        if (tr === 'electric') return ab === 'electricsurge' || ab === 'hadronengine' || s.moves.some(m => m && m.id === 'electricterrain');
+        if (tr === 'misty') return ab === 'mistysurge' || s.moves.some(m => m && m.id === 'mistyterrain');
+        return false;
+      });
+      if (!setters.length) continue;
+
+      const boostType = TERRAIN_BOOST_TYPE[tr] || '';
+      const beneficiaries = [];
+      let hasGroundedExpandingForce = false;
+      for (const s of active) {
+        const spTypes = (s.activeSp && s.activeSp.types) || [];
+        const grounded = isSlotGrounded(spTypes, s.shownAbilId, s.itemId);
+        const seedSpec = SEED_TERRAIN_MAP[s.itemId];
+        const hasMatchingSeed = Boolean(seedSpec && seedSpec.terrain === tr);
+        const hasTerrainAbil =
+          (tr === 'electric' && (s.shownAbilId === 'quarkdrive' || s.shownAbilId === 'surgesurfer')) ||
+          (tr === 'grassy' && s.shownAbilId === 'grasspelt');
+
+        let hasSignatureMove = false;
+        let hasBoostedMove = false;
+        for (const mv of (s.moves || [])) {
+          if (!mv || mv.cat === 'Status') continue;
+          const mid = normId(mv.id || mv.name);
+          if (!mid || SP_ADV_NON_SCALING_MOVES.has(mid)) continue;
+          if (tr === 'psychic' && grounded && mid === 'expandingforce') {
+            hasSignatureMove = true;
+            hasGroundedExpandingForce = true;
+          } else if (tr === 'grassy' && grounded && mid === 'grassyglide') {
+            hasSignatureMove = true;
+          } else if (tr === 'electric' && mid === 'risingvoltage') {
+            hasSignatureMove = true;
+          } else if (tr === 'misty' && grounded && mid === 'mistyexplosion') {
+            hasSignatureMove = true;
+          } else if (grounded && mid === 'terrainpulse') {
+            hasSignatureMove = true;
+          }
+          if (boostType && grounded) {
+            const effBp = getEffectiveMoveBpForOffense(mv, s.shownAbilId, s.itemId, hasWeatherCore);
+            const rawBp = Number(mv.bp || 0);
+            const techBp = (s.shownAbilId === 'technician' && rawBp > 0 && rawBp <= 60) ? Math.round(rawBp * 1.5) : 0;
+            if (Math.max(effBp, techBp) >= 50) {
+              const effType = resolveMoveEffectiveType(mv, s.shownAbilId, terrainTeamCtx, true);
+              if (effType === boostType) hasBoostedMove = true;
+            }
+          }
+        }
+
+        if (hasMatchingSeed || hasSignatureMove || hasBoostedMove || hasTerrainAbil) {
+          beneficiaries.push(s);
+        }
+      }
+
+      const hasPartnerSynergy = beneficiaries.some(b => setters.length >= 2 || b.slotIndex !== setters[0].slotIndex);
+      if (hasPartnerSynergy) {
+        terrainSynergyByType[tr] = {
+          setters,
+          beneficiaries,
+          hasGroundedExpandingForce
+        };
+      }
+    }
+
+    const hasPsyTerrainCore = Boolean(terrainSynergyByType.psychic);
+    const hasElecTerrainCore = Boolean(terrainSynergyByType.electric);
+    const hasGrassyTerrainCore = Boolean(terrainSynergyByType.grassy);
+    const hasMistyTerrainCore = Boolean(terrainSynergyByType.misty);
+    const hasTerrainCore = hasPsyTerrainCore || hasElecTerrainCore || hasGrassyTerrainCore || hasMistyTerrainCore;
+    const hasPsySpamCore = Boolean(hasPsyTerrainCore && terrainSynergyByType.psychic.hasGroundedExpandingForce);
 
     // Collect tactical theme tags cleanly
     const themeTags = [];
@@ -8646,8 +8981,8 @@
     if (hasRain) themeTags.push('theme_rain');
     if (hasSand) themeTags.push('theme_sand');
     if (hasSnow) themeTags.push('theme_snow');
-    if (hasPsyTerrain && expandingForceCount >= 1) themeTags.push('theme_psyspam');
-    else if (hasPsyTerrain || hasElecTerrain || hasGrassyTerrain) themeTags.push('theme_terrain');
+    if (hasPsySpamCore) themeTags.push('theme_psyspam');
+    else if (hasTerrainCore) themeTags.push('theme_terrain');
     if (tailwindCount >= 1) themeTags.push('theme_tailwind');
     if (trickRoomCount >= 1 || trSlowCount >= 2) themeTags.push('theme_trickroom');
     if (pivotCount >= 2) themeTags.push('theme_pivot');
@@ -8681,7 +9016,7 @@
       if (tailwindCount >= 1 && trickRoomCount >= 1) primaryId = 'dbl_hybrid';
       else if (trickRoomCount >= 1 && trSlowCount >= 2) primaryId = 'dbl_trickroom';
       else if (hasWeatherCore && weatherAbuserCount >= 2) primaryId = 'dbl_weather';
-      else if ((hasPsyTerrain && expandingForceCount >= 1) || (hasElecTerrain && risingVoltageCount >= 1) || (hasGrassyTerrain && grassyGlideCount >= 1)) {
+      else if (hasTerrainCore) {
         primaryId = 'dbl_terrain';
       } else if (tailwindCount >= 1 && pureAttackerCount >= 3) primaryId = 'dbl_tailwind';
       else if (skewType === 'pureStall') primaryId = 'dbl_pure_stall';
@@ -8705,7 +9040,7 @@
     if (skewType === 'pureStall') matchedIds.add(battleMode === 'doubles' ? 'dbl_pure_stall' : 'sgl_pure_stall');
     if (battleMode === 'doubles') {
       if (hasWeatherCore) matchedIds.add('dbl_weather');
-      if (hasPsyTerrain || hasElecTerrain || hasGrassyTerrain) matchedIds.add('dbl_terrain');
+      if (hasTerrainCore) matchedIds.add('dbl_terrain');
       if (tailwindCount >= 1) matchedIds.add('dbl_tailwind');
       if (trickRoomCount >= 1) matchedIds.add('dbl_trickroom');
     } else {
@@ -9038,7 +9373,7 @@
     const pickBottlenecks = opts.pickedSlotSet ? null : analyzePickBottlenecks(resolvedSlots, battleMode);
     const metaThreats = opts.skipMetaThreats ? null : evaluateMetaThreats(resolvedSlots, opts.threatConfigs, battleMode, sim, { metaSource: opts.metaSource });
     const uncoveredPoolThreats = (opts.skipMetaThreats || opts.skipUncoveredPool) ? null : findUncoveredChampionsThreats(resolvedSlots, db, battleMode, opts.threatConfigs, sim, { metaSource: opts.metaSource });
-    const statProfile = analyzePartyStatsProfile(resolvedSlots);
+    const statProfile = analyzePartyStatsProfile(resolvedSlots, battleMode);
     const speedFieldDefense = analyzeSpeedFieldDefense(resolvedSlots, defense, roles, battleMode, statProfile);
     const archetype = analyzePartyArchetype(resolvedSlots, roles, offense, defense, statProfile, battleMode);
     const simInsights = analyzeSimPartyInsights(resolvedSlots, archetype, defense, roles, metaThreats, battleMode, sim);
@@ -9764,8 +10099,9 @@
 
       const stab = types.includes(mtype) ? (ab === 'adaptability' ? 2.0 : 1.5) : 1.0;
 
+      const spId = normId(s.activeSp && s.activeSp.id);
       if ((ab === 'hugepower' || ab === 'purepower') && cat === 'Physical' && !usesDef) extra *= 2.0;
-      else if (ab === 'hustle' && cat === 'Physical' && !usesDef) extra *= 1.5;
+      else if ((ab === 'hustle' || ab === 'gorillatactics') && cat === 'Physical' && !usesDef) extra *= 1.5;
       else if (ab === 'toxicboost' && it === 'toxicorb' && cat === 'Physical' && !usesDef) extra *= 2.0;
       else if (ab === 'guts' && ORB_STATUS_ITEMS.has(it) && cat === 'Physical' && !usesDef) extra *= 1.5;
       else if (ab === 'flareboost' && it === 'flameorb' && cat === 'Special') extra *= 1.5;
@@ -9773,6 +10109,8 @@
       else if (ab === 'hadronengine' && teamCtx.hasElectric && cat === 'Special') extra *= 1.3333;
       else if (ab === 'solarpower' && teamCtx.hasSun && cat === 'Special') extra *= 1.5;
       else if (ab === 'slowstart' && !teamCtx.hasNeutralizingGas && cat === 'Physical' && !usesDef) extra *= 0.5;
+      if (ab === 'swordofruin' && cat === 'Physical' && !usesDef) extra *= 1.3333;
+      if (ab === 'beadsofruin' && cat === 'Special') extra *= 1.3333;
       if (it === 'flameorb' && cat === 'Physical' && ab !== 'guts' && mid !== 'facade') extra *= 0.5;
 
       const baseAtkStage = (ab === 'specialorder' && cat === 'Special') ? 1 : 0;
@@ -9787,10 +10125,11 @@
       if (ab === 'punkrock' && SP_ADV_SOUND_MOVES.has(mid)) extra *= 1.3;
       if (ab === 'transistor' && mtype === 'Electric') extra *= 1.3;
       if (ab === 'dragonsmaw' && mtype === 'Dragon') extra *= 1.5;
-      if (ab === 'steelyspirit' && mtype === 'Steel') extra *= 1.5;
+      if ((ab === 'steelworker' || ab === 'steelyspirit') && mtype === 'Steel') extra *= 1.5;
       if (ab === 'rockypayload' && mtype === 'Rock') extra *= 1.5;
       if (ab === 'waterbubble' && mtype === 'Water') extra *= 2.0;
       if (ab === 'sandforce' && teamCtx.hasSand && ['Ground', 'Rock', 'Steel'].includes(mtype)) extra *= 1.3;
+      if (ab === 'parentalbond') extra *= 1.25;
 
       if (it === 'choiceband' && cat === 'Physical' && !usesDef) extra *= 1.5;
       else if (it === 'choicespecs' && cat === 'Special') extra *= 1.5;
@@ -9798,6 +10137,14 @@
       else if (it === 'muscleband' && cat === 'Physical') extra *= 1.1;
       else if (it === 'wiseglasses' && cat === 'Special') extra *= 1.1;
       else if (it === 'punchingglove' && SP_ADV_PUNCH_MOVES.has(mid)) extra *= 1.1;
+      else if (it === 'lightball' && spId.startsWith('pikachu') && !usesDef) extra *= 2.0;
+      else if (it === 'thickclub' && (spId === 'cubone' || spId.startsWith('marowak')) && cat === 'Physical' && !usesDef) extra *= 2.0;
+      else if (it === 'deepseatooth' && spId === 'clamperl' && cat === 'Special') extra *= 2.0;
+      else if (it === 'souldew' && (spId === 'latias' || spId === 'latios') && (mtype === 'Psychic' || mtype === 'Dragon')) extra *= 1.2;
+      else if ((it === 'adamantorb' || it === 'adamantcrystal') && spId.startsWith('dialga') && (mtype === 'Steel' || mtype === 'Dragon')) extra *= 1.2;
+      else if ((it === 'lustrousorb' || it === 'lustrousglobe') && spId.startsWith('palkia') && (mtype === 'Water' || mtype === 'Dragon')) extra *= 1.2;
+      else if ((it === 'griseousorb' || it === 'griseouscore') && spId.startsWith('giratina') && (mtype === 'Ghost' || mtype === 'Dragon')) extra *= 1.2;
+      else if ((it === 'wellspringmask' || it === 'hearthflamemask' || it === 'cornerstonemask') && spId.startsWith('ogerpon')) extra *= 1.2;
       if (SP_ADV_TYPE_BOOST_ITEMS[it] === mtype) extra *= 1.2;
 
       if (slotHasSun) {

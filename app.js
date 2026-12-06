@@ -1855,8 +1855,12 @@ function openSlotEditor(idx) {
   document.getElementById('editorModal').classList.add('open');
 }
 function closeSlotEditor() {
+  const modal = document.getElementById('editorModal');
+  if (modal && modal.classList.contains('open') && currentParty[editingSlotIdx]) {
+    saveSlotFromEditor();
+  }
   flushPendingStorageSave();
-  document.getElementById('editorModal').classList.remove('open');
+  if (modal) modal.classList.remove('open');
 }
 
 function addNewEditorSlot() {
